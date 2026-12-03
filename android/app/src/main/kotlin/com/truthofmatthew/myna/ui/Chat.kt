@@ -189,7 +189,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                 selecting -> Text(if (selected.isEmpty()) "Select messages" else "${selected.size} selected", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = ui.text)
                 searching -> {
                     BasicTextField(query, { query = it; hit = 0 }, Modifier.weight(1f).clip(CircleShape).background(ui.chip).padding(horizontal = 16.dp, vertical = 10.dp),
-                        singleLine = true, textStyle = TextStyle(fontFamily = Vazir, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
+                        singleLine = true, textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
                         decorationBox = { inner -> if (query.isEmpty()) Text("Search messages", color = ui.subtext, fontSize = 17.sp); inner() })
                     Text(if (hits.isEmpty()) "" else "${hit + 1}/${hits.size}", Modifier.padding(horizontal = 6.dp), color = ui.subtext, fontSize = 13.sp)
                     IconButton({ if (hits.isNotEmpty()) hit = (hit + 1) % hits.size }) { Icon(Ic.Up, "Older", tint = ui.text) }
@@ -599,12 +599,12 @@ fun Composer(thread: Long, addresses: List<String>, data: ChatData, initialText:
                 else {
                     if (subjectOn) {
                         BasicTextField(subject, { subject = it }, Modifier.fillMaxWidth(), singleLine = true, cursorBrush = SolidColor(ui.accent),
-                            textStyle = TextStyle(fontFamily = Vazir, color = ui.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                            textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                             decorationBox = { inner -> if (subject.isEmpty()) Text("Subject", color = ui.subtext, fontSize = 16.sp); inner() })
                         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = ui.divider)
                     }
                     BasicTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(max = 140.dp), cursorBrush = SolidColor(ui.accent),
-                        textStyle = TextStyle(fontFamily = Vazir, color = ui.text, fontSize = 17.sp),
+                        textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 17.sp),
                         decorationBox = { inner -> if (text.isEmpty()) Text(if (at != null) "Scheduled message" else "Message", color = ui.subtext, fontSize = 17.sp); inner() })
                     if (Local.flag(context, Local.TEXT_COUNTER, false) && text.isNotEmpty() && attachments.isEmpty() && !subjectOn) {
                         val (parts, _, left) = SmsMessage.calculateLength(text, false).let { Triple(it[0], it[1], it[2]) }

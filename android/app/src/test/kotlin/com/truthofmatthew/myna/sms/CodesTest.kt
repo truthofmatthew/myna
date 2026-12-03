@@ -19,7 +19,16 @@ class CodesTest {
     }
 
     @Test
+    fun findsBankReplyCodes() {
+        val text = "مشتری گرامی به کد ملی 4324293031 ،\n مهر شعبه 30205 مورخ 1405/09/12 14:49 درحال ثبت درخواست تسهیلات " +
+            "به نام شما می باشد.لطفا درصورت تایید عدد (33727967711) و درصورت عدم تایید عدد (33727967712) را فقط با استفاده از همین سیم کارت به سر شماره 982000411 ارسال نمایید."
+        assertEquals(listOf("33727967711", "33727967712"), Codes.all(text))
+    }
+
+    @Test
     fun ignoresOtherNumbers() {
+        assertNull(Codes.find("کد ملی 4324293031 ثبت شد"))
+        assertNull(Codes.find("کد تخفیف برای شماره 09123456789 فعال شد"))
         assertNull(Codes.find("Your order 482910 has shipped"))
         assertNull(Codes.find("Meeting on 1405/6/25 at 10:21, code word is banana"))
         // Amounts and branch numbers next to a code aren't codes.

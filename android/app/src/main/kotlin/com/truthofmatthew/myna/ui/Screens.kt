@@ -102,7 +102,7 @@ fun NewScreen(route: Route.New, go: (Route) -> Unit, back: () -> Unit) {
                         }
                     }
                     BasicTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus).padding(vertical = 10.dp), singleLine = true,
-                        textStyle = TextStyle(fontFamily = Vazir, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
+                        textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions { if (query.isNotBlank()) add(query) else if (recipients.isNotEmpty()) start(recipients) },
                         decorationBox = { inner -> if (query.isEmpty()) Text("Recipient", color = ui.subtext, fontSize = 17.sp); inner() })
@@ -153,7 +153,7 @@ fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         TopBar("", back) {
             BasicTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus).clip(CircleShape).background(ui.chip).padding(horizontal = 16.dp, vertical = 10.dp),
-                singleLine = true, textStyle = TextStyle(fontFamily = Vazir, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
+                singleLine = true, textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
                 decorationBox = { inner -> if (query.isEmpty()) Text("Search", color = ui.subtext, fontSize = 17.sp); inner() })
             Spacer(Modifier.width(12.dp))
         }

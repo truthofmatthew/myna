@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import com.truthofmatthew.myna.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,12 +65,13 @@ val Vazir = FontFamily(
     Font(R.font.vazirmatn_soft_bold, FontWeight.Bold),
 )
 
+/** Every style in [f], and laid out in its own text's direction: a Persian paragraph starts at the right. */
 private fun Typography.withFont(f: FontFamily) = Typography(
-    displayLarge.copy(fontFamily = f), displayMedium.copy(fontFamily = f), displaySmall.copy(fontFamily = f),
-    headlineLarge.copy(fontFamily = f), headlineMedium.copy(fontFamily = f), headlineSmall.copy(fontFamily = f),
-    titleLarge.copy(fontFamily = f), titleMedium.copy(fontFamily = f), titleSmall.copy(fontFamily = f),
-    bodyLarge.copy(fontFamily = f), bodyMedium.copy(fontFamily = f), bodySmall.copy(fontFamily = f),
-    labelLarge.copy(fontFamily = f), labelMedium.copy(fontFamily = f), labelSmall.copy(fontFamily = f),
+    displayLarge.copy(fontFamily = f, textDirection = TextDirection.Content), displayMedium.copy(fontFamily = f, textDirection = TextDirection.Content), displaySmall.copy(fontFamily = f, textDirection = TextDirection.Content),
+    headlineLarge.copy(fontFamily = f, textDirection = TextDirection.Content), headlineMedium.copy(fontFamily = f, textDirection = TextDirection.Content), headlineSmall.copy(fontFamily = f, textDirection = TextDirection.Content),
+    titleLarge.copy(fontFamily = f, textDirection = TextDirection.Content), titleMedium.copy(fontFamily = f, textDirection = TextDirection.Content), titleSmall.copy(fontFamily = f, textDirection = TextDirection.Content),
+    bodyLarge.copy(fontFamily = f, textDirection = TextDirection.Content), bodyMedium.copy(fontFamily = f, textDirection = TextDirection.Content), bodySmall.copy(fontFamily = f, textDirection = TextDirection.Content),
+    labelLarge.copy(fontFamily = f, textDirection = TextDirection.Content), labelMedium.copy(fontFamily = f, textDirection = TextDirection.Content), labelSmall.copy(fontFamily = f, textDirection = TextDirection.Content),
 )
 
 @Composable
