@@ -13,7 +13,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.truthofmatthew.myna.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -53,6 +56,22 @@ val Dark = OneUi(
 
 val LocalOneUi = staticCompositionLocalOf { Light }
 
+/** Vazirmatn Soft UI, Myna's typeface for Persian and Latin alike. */
+val Vazir = FontFamily(
+    Font(R.font.vazirmatn_soft_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_soft_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_soft_semibold, FontWeight.SemiBold),
+    Font(R.font.vazirmatn_soft_bold, FontWeight.Bold),
+)
+
+private fun Typography.withFont(f: FontFamily) = Typography(
+    displayLarge.copy(fontFamily = f), displayMedium.copy(fontFamily = f), displaySmall.copy(fontFamily = f),
+    headlineLarge.copy(fontFamily = f), headlineMedium.copy(fontFamily = f), headlineSmall.copy(fontFamily = f),
+    titleLarge.copy(fontFamily = f), titleMedium.copy(fontFamily = f), titleSmall.copy(fontFamily = f),
+    bodyLarge.copy(fontFamily = f), bodyMedium.copy(fontFamily = f), bodySmall.copy(fontFamily = f),
+    labelLarge.copy(fontFamily = f), labelMedium.copy(fontFamily = f), labelSmall.copy(fontFamily = f),
+)
+
 @Composable
 fun MynaTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
@@ -64,7 +83,7 @@ fun MynaTheme(content: @Composable () -> Unit) {
     val type = Typography(
         bodyLarge = TextStyle(fontSize = 17.sp), bodyMedium = TextStyle(fontSize = 15.sp), bodySmall = TextStyle(fontSize = 13.sp),
         titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), titleMedium = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-    )
+    ).withFont(Vazir)
     androidx.compose.runtime.CompositionLocalProvider(LocalOneUi provides ui) { MaterialTheme(colorScheme = scheme, typography = type, content = content) }
 }
 

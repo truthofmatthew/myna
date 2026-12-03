@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Vazirmatn Soft for the View-based screens (Mac connection, Changes from your Mac). -->
+    <style name="Myna" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:fontFamily">@font/vazirmatn_soft</item>
+    </style>
     <!-- Compose draws everything; the window only needs day/night and no action bar. -->
-    <style name="Myna.Messages" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Myna.Messages">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
     </style>

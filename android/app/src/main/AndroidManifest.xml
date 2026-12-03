@@ -35,7 +35,7 @@
         android:label="Myna"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Myna">
 
         <!-- The messaging app. It's also what Android opens for sms: links and shares, one of the SMS role's requirements. -->
         <activity
