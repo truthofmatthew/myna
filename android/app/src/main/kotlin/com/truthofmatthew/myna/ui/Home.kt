@@ -196,12 +196,14 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
                 itemsIndexed(group, key = { _, it -> it.c.thread }) { i, item ->
                     Column(Modifier.cardItem(i == 0, i == group.lastIndex)) {
                         if (i > 0) Divider(start = 88.dp)
-                        ConversationRow(item, selecting, item.c.thread in selected,
-                            onClick = {
-                                if (selecting) selected = selected.toggle(item.c.thread)
-                                else go(Route.Chat(item.c.thread, item.c.addresses))
-                            },
-                            onLong = { setSelecting(true); selected = selected + item.c.thread })
+                        SwipeRow(item, enabled = !selecting, isDefault = data.isDefault) {
+                            ConversationRow(item, selecting, item.c.thread in selected,
+                                onClick = {
+                                    if (selecting) selected = selected.toggle(item.c.thread)
+                                    else go(Route.Chat(item.c.thread, item.c.addresses))
+                                },
+                                onLong = { setSelecting(true); selected = selected + item.c.thread })
+                        }
                     }
                 }
             }
@@ -276,6 +278,35 @@ private fun <T> Set<T>.toggle(x: T) = if (x in this) this - x else this + x
 private val simCache = HashMap<Long, Int>()
 private fun threadSim(context: android.content.Context, thread: Long) = simCache.getOrPut(thread) {
     Phone.sms(context, "thread_id = ?", arrayOf(thread.toString()), 1).firstOrNull()?.sub ?: -1
+}
+
+/** Swipe right to call, left to mark read or unread; the row springs back either way. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeRow(item: Item, enabled: Boolean, isDefault: Boolean, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val canCall = item.c.addresses.size == 1
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { value ->
+        when (value) {
+            androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd ->
+                if (canCall) context.startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${item.c.addresses[0]}")))
+            androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> {
+                if (!isDefault) android.widget.Toast.makeText(context, "Make Myna your default messaging app to mark messages read", android.widget.Toast.LENGTH_SHORT).show()
+                else Thread { if (item.c.unread > 0) Phone.markRead(context, item.c.thread) else Phone.markUnread(context, item.c.thread); Local.changed() }.start()
+            }
+            else -> {}
+        }
+        false
+    })
+    androidx.compose.material3.SwipeToDismissBox(state, enableDismissFromStartToEnd = enabled && canCall, enableDismissFromEndToStart = enabled,
+        backgroundContent = {
+            val toCall = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            Row(Modifier.fillMaxSize().background(if (toCall) Color(0xFF3DB85C) else ui.accent).padding(horizontal = 28.dp),
+                horizontalArrangement = if (toCall) Arrangement.Start else Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (toCall) Ic.Call else Ic.ReadAll, null, tint = Color.White)
+                Text(if (toCall) "  Call" else if (item.c.unread > 0) "  Mark as read" else "  Mark as unread", color = Color.White, fontSize = 15.sp)
+            }
+        }) { Box(Modifier.background(ui.card)) { content() } }
 }
 
 @Composable

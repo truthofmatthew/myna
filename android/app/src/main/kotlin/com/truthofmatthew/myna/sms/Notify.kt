@@ -70,6 +70,14 @@ object Notify {
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
             .addAction(read).addAction(reply)
+            .apply {
+                // Samsung-style "Copy code" for verification texts.
+                Codes.find(unread.last().body)?.let { code ->
+                    addAction(Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_edit), "Copy $code",
+                        PendingIntent.getBroadcast(context, thread.toInt(), Intent(context, Codes.Copy::class.java).putExtra("code", code),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                }
+            }
             .build())
     }
 

@@ -124,6 +124,7 @@
         </service>
         <receiver android:name=".sms.Send$Status" android:exported="false" />
         <receiver android:name=".sms.Notify$Actions" android:exported="false" />
+        <receiver android:name=".sms.Codes$Copy" android:exported="false" />
         <receiver android:name=".sms.Schedule$Fire" android:exported="false" />
         <receiver android:name=".sms.Schedule$Boot" android:exported="false">
             <intent-filter>

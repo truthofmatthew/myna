@@ -161,6 +161,12 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     var pickCategory by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(Local.prefs(context).getFloat("chat_scale", 1f)) }
     val list = rememberLazyListState()
+    var firstUnread by remember(thread) { mutableStateOf<String?>(null) }
+    var unreadChecked by remember(thread) { mutableStateOf(false) }
+    if (data.loaded && !unreadChecked) {
+        unreadChecked = true
+        firstUnread = data.messages.firstOrNull { it.incoming && !it.read }?.key
+    }
     val scope = rememberCoroutineScope()
 
     // Newest at the bottom: the list is reversed so it opens there.
@@ -230,7 +236,8 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
             fontSize = 13.sp, color = ui.subtext)
 
         // Messages.
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().transformable(rememberTransformableState { zoom, _, _ ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize().transformable(rememberTransformableState { zoom, _, _ ->
             scale = (scale * zoom).coerceIn(0.8f, 2f); Local.prefs(context).edit().putFloat("chat_scale", scale).apply()
         }, canPan = { false }), state = list, reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
             itemsIndexed(rows, key = { _, r -> r.key }) { i, row ->
@@ -238,6 +245,11 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                 Column {
                     if (older == null || !sameDay(older.date, row.date)) Text(dayLabel(context, row.date), Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         fontSize = 13.sp, color = ui.subtext, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (row.key == firstUnread) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HorizontalDivider(Modifier.weight(1f), color = ui.accent.copy(alpha = 0.5f))
+                        Text("New messages", Modifier.padding(horizontal = 10.dp), fontSize = 13.sp, color = ui.accent, fontWeight = FontWeight.Medium)
+                        HorizontalDivider(Modifier.weight(1f), color = ui.accent.copy(alpha = 0.5f))
+                    }
                     when (row) {
                         is ChatRow.Later -> LaterBubble(row.s, scale) { go(Route.Scheduled) }
                         is ChatRow.Msg -> {
@@ -265,6 +277,13 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+            // Jump back to the newest message once you've scrolled up.
+            val away by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 400 } }
+            androidx.compose.animation.AnimatedVisibility(visible = away, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(ui.card).clickable { scope.launch { list.animateScrollToItem(0) } },
+                    contentAlignment = Alignment.Center) { Icon(Ic.Down, "Latest messages", tint = ui.text) }
             }
         }
 
@@ -343,6 +362,14 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
                     }
                     if (m.body.isNotEmpty()) Text(linkify(m.body, highlight, if (mine) ui.sentText else ui.link), Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                         color = textColor, fontSize = (16 * scale).sp, lineHeight = (21 * scale).sp)
+                    if (m.incoming && !selecting) com.truthofmatthew.myna.sms.Codes.find(m.body)?.let { code ->
+                        Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp).clip(CircleShape).background(ui.card)
+                            .clickable { com.truthofmatthew.myna.sms.Codes.copy(context, code) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Ic.Copy, null, Modifier.size(16.dp), tint = ui.text)
+                            Text(" Copy code $code", fontSize = 14.sp, color = ui.text)
+                        }
+                    }
                 }
                 BubbleMenu(menu, m, starred, failed, { menu = false }) { action ->
                     menu = false
@@ -433,7 +460,7 @@ private fun linkify(text: String, highlight: String?, linkColor: Color): Annotat
         val matcher = pattern.matcher(text)
         while (matcher.find()) {
             val s = matcher.group()
-            if (pattern == Patterns.PHONE && s.count(Char::isDigit) < 5) continue
+            if (pattern == Patterns.PHONE && s.count(Char::isDigit) < 7) continue // shorter runs are codes or amounts
             // WEB_URL also matches bare non-Latin words; a link needs a scheme, www. or a Latin domain.
             if (pattern == Patterns.WEB_URL && !(s.contains("://") || s.startsWith("www.", true) || Regex("[A-Za-z0-9-]+\\.[A-Za-z]{2,}").containsMatchIn(s))) continue
             addLink(LinkAnnotation.Url(url(s), style), matcher.start(), matcher.end())
