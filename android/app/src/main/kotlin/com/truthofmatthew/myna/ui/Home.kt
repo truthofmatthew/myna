@@ -85,7 +85,9 @@ fun HomeScreen(go: (Route) -> Unit) {
         val pinned = Local.pinned(this)
         val drafts = Local.drafts(this)
         val cats = Local.threadCategories(this)
-        val items = Phone.conversations(this).map { c ->
+        // Blocked senders' conversations leave the list; Block numbers and spam still opens them.
+        val blocked = Block.numbers(this).map { it.filter(Char::isDigit).takeLast(9).ifEmpty { it } }.toSet()
+        val items = Phone.conversations(this).filterNot { c -> c.addresses.size == 1 && c.addresses[0].filter(Char::isDigit).takeLast(9).ifEmpty { c.addresses[0] } in blocked }.map { c ->
             val contact = if (c.addresses.size == 1) Phone.contact(this, c.addresses[0]) else null
             Item(c, Phone.title(this, c.addresses), contact?.photo, c.thread in pinned, drafts[c.thread], cats[c.thread].orEmpty(), -1)
         }.sortedWith(compareBy<Item> { if (it.pinned) pinned.indexOf(it.c.thread) else Int.MAX_VALUE }.thenByDescending { it.c.date })
@@ -120,10 +122,9 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
     fun exit() { setSelecting(false); selected = emptySet() }
     androidx.activity.compose.BackHandler(selecting) { exit() }
     fun blockSelected() {
-        if (!data.isDefault) { android.widget.Toast.makeText(context, "Make Myna your default messaging app to block numbers", android.widget.Toast.LENGTH_LONG).show(); return }
-        val numbers = data.items.filter { it.c.thread in selected }.flatMap { it.c.addresses }
+        val numbers = data.items.filter { it.c.thread in selected }.flatMap { it.c.addresses }.distinct()
         Thread { numbers.forEach { Block.block(context, it, true) } }.start()
-        android.widget.Toast.makeText(context, "Blocked ${numbers.size} number${if (numbers.size == 1) "" else "s"}", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, blockedMessage(true, numbers.size, data.isDefault), android.widget.Toast.LENGTH_LONG).show()
         exit()
     }
 
@@ -413,6 +414,16 @@ private fun ContactsTab(go: (Route) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** What blocking did: phone-wide as the default SMS app, otherwise only in Myna until it becomes the default. */
+fun blockedMessage(on: Boolean, count: Int, phoneWide: Boolean): String {
+    val who = if (count == 1) "this number" else "$count numbers"
+    return when {
+        !on -> "Unblocked $who"
+        phoneWide -> "Blocked $who. Its texts and calls won't reach you."
+        else -> "Blocked $who in Myna. Make Myna your default messaging app to block it for the whole phone."
     }
 }
 

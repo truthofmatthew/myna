@@ -9,7 +9,8 @@ import android.widget.Toast
 
 /** One-time codes in texts ("Your code is 482910", "کد تایید: ۴۸۲۹۱۰"), for a one-tap "Copy code". */
 object Codes {
-    private val keyword = Regex("(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)", RegexOption.IGNORE_CASE)
+    // Whole words only: "رمز" inside "کارمزد" (a fee) isn't a code.
+    private val keyword = Regex("(?<!\\p{L})(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)(?!\\p{L})", RegexOption.IGNORE_CASE)
     // A run of 4-12 digits that isn't part of a date, time, decimal or longer number. A sentence-ending period is fine.
     // Banks send 11-digit "reply with this number to confirm" codes, hence 12.
     private val digits = Regex("(?<![\\d/:,*-])(?<!\\d\\.)\\d{4,12}(?![\\d/:,*-])(?!\\.\\d)")
@@ -28,9 +29,10 @@ object Codes {
         // A code sits right next to its keyword ("کد تأیید: 353660", "482910 is your code"); other numbers in the
         // same text are amounts, branch or account numbers.
         return digits.findAll(latin).filter { m ->
-            val before = latin.substring(maxOf(0, m.range.first - 20), m.range.first)
-            val after = latin.substring(m.range.last + 1, minOf(latin.length, m.range.last + 21))
-            !money.containsMatchIn(after) && !mobile.matches(m.value) && (keyword.containsMatchIn(before) || keyword.containsMatchIn(after.substringBefore('\n')))
+            // The keyword sits on the same line, up to 40 characters before ("کد تایید ورود به باروک: 181171") or 20 after.
+            val before = latin.substring(maxOf(0, m.range.first - 40), m.range.first).substringAfterLast('\n')
+            val after = latin.substring(m.range.last + 1, minOf(latin.length, m.range.last + 21)).substringBefore('\n')
+            !money.containsMatchIn(after) && !mobile.matches(m.value) && (keyword.containsMatchIn(before) || keyword.containsMatchIn(after))
         }.map { it.value }.distinct().toList()
     }
 

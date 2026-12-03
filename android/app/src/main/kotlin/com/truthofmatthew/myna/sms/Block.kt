@@ -14,23 +14,44 @@ import java.io.File
  * SMS or phone app may read or change it. Phrases and "unknown senders" are Myna's own filters.
  */
 object Block {
-    fun numbers(context: Context): List<String> = runCatching {
+    /** The phone's block list (readable only by the default SMS app) plus Myna's own. */
+    fun numbers(context: Context): List<String> = (runCatching {
         buildList {
             context.contentResolver.query(BlockedNumbers.CONTENT_URI, arrayOf(BlockedNumbers.COLUMN_ORIGINAL_NUMBER), null, null, null)?.use { c ->
                 while (c.moveToNext()) add(c.getString(0))
             }
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList()) + local(context)).distinctBy { key(it) }
 
-    fun isBlocked(context: Context, number: String) = runCatching { BlockedNumberContract.isBlocked(context, number) }.getOrDefault(false)
+    fun isBlocked(context: Context, number: String) =
+        local(context).any { key(it) == key(number) } || runCatching { BlockedNumberContract.isBlocked(context, number) }.getOrDefault(false)
 
-    fun block(context: Context, number: String, on: Boolean) {
-        runCatching {
+    /**
+     * Blocks phone-wide when Myna is the default SMS app. Otherwise Android won't let Myna touch the phone's list, so
+     * the number goes on Myna's own: its conversation leaves Myna's list, and the phone-wide block happens once Myna
+     * becomes the default. Returns true when the phone itself now blocks the number.
+     */
+    fun block(context: Context, number: String, on: Boolean): Boolean {
+        val phoneWide = Phone.isDefault(context) && runCatching {
             if (on) context.contentResolver.insert(BlockedNumbers.CONTENT_URI, ContentValues().apply { put(BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) })
             else BlockedNumberContract.unblock(context, number)
-        }
+        }.isSuccess
+        val mine = local(context).filterNot { key(it) == key(number) }.toMutableSet()
+        if (on && !phoneWide) mine += number
+        Local.prefs(context).edit().putStringSet(LOCAL, mine).apply()
         Local.changed()
+        return phoneWide
     }
+
+    /** Moves Myna's own blocks to the phone's list, once Myna is the default SMS app. */
+    fun syncToPhone(context: Context) {
+        if (!Phone.isDefault(context)) return
+        local(context).forEach { block(context, it, true) }
+    }
+
+    private fun local(context: Context): Set<String> = Local.prefs(context).getStringSet(LOCAL, emptySet()).orEmpty()
+    private fun key(n: String) = n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
+    private const val LOCAL = "blocked_local"
 
     fun phrase(context: Context, body: String): Boolean = Local.phrases(context).any { body.contains(it, ignoreCase = true) }
 

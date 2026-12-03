@@ -14,12 +14,15 @@ import android.widget.TextView
 
 /** Pairing (from the QR link), permissions, and connect / disconnect. */
 class MainActivity : Activity() {
+    private lateinit var check: TextView
     private lateinit var title: TextView
     private lateinit var status: TextView
     private lateinit var connect: Button
     private lateinit var forget: Button
     private lateinit var giveBack: Button
     private val handler = Handler(Looper.getMainLooper())
+    /** Set by a fresh pairing; the screen shows a success step once that Mac connects. */
+    private var justPaired = false
     private val refresh = object : Runnable {
         override fun run() { render(); handler.postDelayed(this, 1000) }
     }
@@ -27,6 +30,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (24 * resources.displayMetrics.density).toInt()
+        check = TextView(this).apply {
+            text = "✓"; textSize = 56f; setTextColor(0xFF00A287.toInt()); gravity = Gravity.CENTER; visibility = android.view.View.GONE
+            contentDescription = "Paired"
+        }
         title = TextView(this).apply { textSize = 22f }
         status = TextView(this).apply { textSize = 16f; setPadding(0, pad / 2, 0, pad) }
         connect = Button(this).apply { setOnClickListener { toggle() } }
@@ -42,7 +49,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad, pad, pad)
-            addView(title); addView(status); addView(giveBack); addView(connect); addView(forget)
+            addView(check); addView(title); addView(status); addView(giveBack); addView(connect); addView(forget)
         })
         handlePairing(intent)
         // Opening Myna means you want it connected; no need to tap Connect every time.
@@ -63,6 +70,7 @@ class MainActivity : Activity() {
         if (pairing == null) { status.text = "That pairing code didn't work. Show a new one on your Mac."; return }
         LinkService.stop(this)
         pairing.save(this)
+        justPaired = true
         start()
     }
 
@@ -93,6 +101,23 @@ class MainActivity : Activity() {
             forget.visibility = android.view.View.GONE
             return
         }
+        if (justPaired && LinkService.status.startsWith("Connected")) {
+            // Pairing worked: say so, and let Done take you to your messages.
+            check.visibility = android.view.View.VISIBLE
+            title.text = "Paired with ${pairing.name}"
+            status.text = "Your texts, calls and camera now reach this Mac. Myna reconnects by itself whenever both are on the same Wi-Fi."
+            connect.visibility = android.view.View.VISIBLE
+            connect.text = "Done"
+            connect.setOnClickListener {
+                justPaired = false
+                startActivity(android.content.Intent(this, com.truthofmatthew.myna.ui.MessagesActivity::class.java))
+                finish()
+            }
+            forget.visibility = android.view.View.GONE
+            return
+        }
+        check.visibility = android.view.View.GONE
+        connect.setOnClickListener { toggle() }
         val stopped = LinkService.status == "Stopped"
         title.text = pairing.name
         status.text = LinkService.status

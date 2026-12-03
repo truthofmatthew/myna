@@ -26,7 +26,13 @@ class CodesTest {
     }
 
     @Test
+    fun findsCodesFurtherFromTheKeyword() {
+        assertEquals("181171", Codes.find("کد تایید ورود به باروک: 181171"))
+    }
+
+    @Test
     fun ignoresOtherNumbers() {
+        assertNull(Codes.find("مانده: 28,773,834 | کارمزد پیامک اسفند ماه 1404"))
         assertNull(Codes.find("کد ملی 4324293031 ثبت شد"))
         assertNull(Codes.find("کد تخفیف برای شماره 09123456789 فعال شد"))
         assertNull(Codes.find("Your order 482910 has shipped"))

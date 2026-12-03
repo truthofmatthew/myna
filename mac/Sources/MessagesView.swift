@@ -247,9 +247,9 @@ private struct ConversationView: View {
                             Bubble(message: m)
                                 .id(m.id)
                                 .contextMenu {
-                                    Button("Copy") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(m.body, forType: .string)
+                                    Button("Copy") { copy(m.body) }
+                                    ForEach(m.body.codes, id: \.self) { code in
+                                        Button("Copy Code \(code)") { copy(code) }
                                     }
                                     Button("Delete", role: .destructive) { texts.delete([m.id]) }
                                 }
@@ -294,6 +294,11 @@ private struct ConversationView: View {
 
     private var address: String { conversation?.address ?? to.trimmingCharacters(in: .whitespaces) }
 
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     private func send() {
         guard !address.isEmpty else { return }
         texts.send(to: address, body: draft)
@@ -309,7 +314,8 @@ private struct Bubble: View {
             if message.mine { Spacer(minLength: 80) }
             Text(message.body)
                 .textSelection(.enabled)
-                .multilineTextAlignment(message.body.isRightToLeft ? .trailing : .leading)
+                // Leading follows the layout direction set below, so a Persian text starts at the right.
+                .multilineTextAlignment(.leading)
                 .environment(\.layoutDirection, message.body.isRightToLeft ? .rightToLeft : .leftToRight)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -327,6 +333,39 @@ extension String {
     var isRightToLeft: Bool {
         unicodeScalars.first { $0.properties.isAlphabetic }
             .map { (0x0590...0x08FF).contains($0.value) || (0xFB1D...0xFEFF).contains($0.value) } ?? false
+    }
+}
+
+extension String {
+    /// One-time codes in a text, by the same rules as the phone app (android/…/sms/Codes.kt): 4-12 digits right next to
+    /// a word like code, OTP, PIN, کد or رمز (same line, up to 40 characters before or 20 after); never national IDs, postal codes, mobile numbers or amounts in rials.
+    var codes: [String] {
+        let latin = String(unicodeScalars.map { s -> Character in
+            switch s.value {
+            case 0x06F0...0x06F9: return Character(UnicodeScalar(s.value - 0x06F0 + 48)!)
+            case 0x0660...0x0669: return Character(UnicodeScalar(s.value - 0x0660 + 48)!)
+            default: return Character(s)
+            }
+        })
+        let text = latin.replacingOccurrences(of: "(کد\\s*ملی|کد\\s*پستی|national\\s*code|postal\\s*code)", with: "_",
+                                              options: [.regularExpression, .caseInsensitive])
+        let ns = text as NSString
+        let keyword = try! NSRegularExpression(pattern: "(?<!\\p{L})(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)(?!\\p{L})", options: .caseInsensitive)
+        let digits = try! NSRegularExpression(pattern: "(?<![\\d/:,*-])(?<!\\d\\.)\\d{4,12}(?![\\d/:,*-])(?!\\.\\d)")
+        let money = try! NSRegularExpression(pattern: "^\\s*(ریال|ريال|تومان|rial|toman|irr)", options: .caseInsensitive)
+        func has(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+        var found: [String] = []
+        for m in digits.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let value = ns.substring(with: m.range)
+            let before = ns.substring(with: NSRange(location: max(0, m.range.location - 40), length: min(40, m.range.location)))
+                .components(separatedBy: "\n").last ?? ""
+            let afterStart = m.range.location + m.range.length
+            let after = ns.substring(with: NSRange(location: afterStart, length: min(20, ns.length - afterStart)))
+            let afterLine = after.components(separatedBy: "\n").first ?? ""
+            let mobile = value.range(of: "^(09|989)\\d{9}$", options: .regularExpression) != nil
+            if !has(money, after) && !mobile && (has(keyword, before) || has(keyword, afterLine)) && !found.contains(value) { found.append(value) }
+        }
+        return found
     }
 }
 

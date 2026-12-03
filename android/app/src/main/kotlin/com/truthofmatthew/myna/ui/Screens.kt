@@ -226,7 +226,7 @@ fun TrashScreen(back: () -> Unit) {
 // Block numbers and spam.
 
 @Composable
-fun BlockedScreen(back: () -> Unit) {
+fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val numbers = live(emptyList<String>()) { Block.numbers(this) }
     val phrases = live(emptyList<String>()) { Local.phrases(this) }
@@ -235,15 +235,29 @@ fun BlockedScreen(back: () -> Unit) {
     val flag = flags()
     var addNumber by remember { mutableStateOf(false) }
     var addPhrase by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf("") }
+    val digits = find.filter(Char::isDigit)
+    val shownNumbers = if (find.isBlank()) numbers else numbers.filter { n ->
+        (digits.isNotEmpty() && n.filter(Char::isDigit).contains(digits)) || Phone.name(context, n).contains(find, ignoreCase = true) || n.contains(find)
+    }
     Page("Block numbers and spam", back) {
-        if (!isDefault) item { Banner("Myna isn't your default messaging app", "Android only lets the default messaging app see and change blocked numbers.", "Set as default") { context.activity.becomeDefault() } }
+        if (!isDefault) item { Banner("Myna isn't your default messaging app", "Numbers you block here are hidden in Myna. Make Myna the default to block them for the whole phone and see the phone's own block list.", "Set as default") { context.activity.becomeDefault() } }
         item { CardGroup { SwitchRow("Block unknown senders", "Set aside texts from numbers that aren't in your contacts.", flag(Local.BLOCK_UNKNOWN, false)) { Local.setFlag(context, Local.BLOCK_UNKNOWN, it) } } }
-        item { SectionLabel("Blocked numbers") }
+        item { SectionLabel("Blocked numbers (${numbers.size})") }
+        if (numbers.size > 8) item {
+            BasicTextField(find, { find = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(CircleShape).background(ui.card)
+                .padding(horizontal = 18.dp, vertical = 12.dp), singleLine = true, cursorBrush = SolidColor(ui.accent),
+                textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 16.sp),
+                decorationBox = { inner -> if (find.isEmpty()) Text("Search blocked numbers", color = ui.subtext, fontSize = 16.sp); inner() })
+        }
         item {
             CardGroup {
-                ListRow("Add number", icon = Ic.Add, enabled = isDefault) { addNumber = true }
-                numbers.forEach { n -> Divider(); ListRow(Phone.name(context, n), n.takeIf { Phone.name(context, n) != n }, trailing = {
-                    IconButton({ Block.block(context, n, false) }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) } }) }
+                ListRow("Add number", icon = Ic.Add) { addNumber = true }
+                // Tap a number to read its messages, like any conversation.
+                shownNumbers.forEach { n -> Divider(); ListRow(Phone.name(context, n), n.takeIf { Phone.name(context, n) != n } ?: "Tap to see messages", trailing = {
+                    IconButton({ Thread { Block.block(context, n, false) }.start() }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) } }) {
+                    go(Route.Chat(Phone.threadFor(context, listOf(n)), listOf(n)))
+                } }
             }
         }
         item { SectionLabel("Blocked phrases") }
@@ -278,7 +292,7 @@ fun BlockedScreen(back: () -> Unit) {
             }
         }
     }
-    if (addNumber) TextPrompt("Block number", "Phone number", "", { addNumber = false }) { addNumber = false; Block.block(context, it.trim(), true) }
+    if (addNumber) TextPrompt("Block number", "Phone number", "", { addNumber = false }) { addNumber = false; val n = it.trim(); Thread { Block.block(context, n, true) }.start() }
     if (addPhrase) TextPrompt("Block phrase", "Texts containing this are blocked", "", { addPhrase = false }) { addPhrase = false; Local.addPhrase(context, it) }
 }
 

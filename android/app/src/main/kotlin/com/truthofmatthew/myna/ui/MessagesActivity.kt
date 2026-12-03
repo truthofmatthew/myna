@@ -60,7 +60,7 @@ class MessagesActivity : ComponentActivity() {
         override fun onChange(selfChange: Boolean) { handler.removeCallbacks(bump); handler.postDelayed(bump, 300) }
     }
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Phone.isDefault(this)) Batch.setTemporary(this, false)
+        if (Phone.isDefault(this)) { Batch.setTemporary(this, false); Thread { com.truthofmatthew.myna.sms.Block.syncToPhone(this) }.start() }
         Local.changed()
     }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Phone.forgetNames(); Local.changed() }
@@ -75,9 +75,11 @@ class MessagesActivity : ComponentActivity() {
             MynaTheme {
                 val top = stack.last()
                 BackHandler(stack.size > 1) { stack.removeAt(stack.lastIndex) }
+                // Each screen keeps its scroll position and state while it's in the back stack.
+                val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 AnimatedContent(top, transitionSpec = {
                     (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
-                }, label = "screen") { route -> Screen(route) }
+                }, label = "screen") { route -> saved.SaveableStateProvider(route.toString()) { Screen(route) } }
             }
         }
         if (missing().isNotEmpty()) askPermissions()
@@ -94,7 +96,7 @@ class MessagesActivity : ComponentActivity() {
             Route.Search -> SearchScreen(go, back)
             Route.Starred -> StarredScreen(go, back)
             Route.Trash -> TrashScreen(back)
-            Route.Blocked -> BlockedScreen(back)
+            Route.Blocked -> BlockedScreen(go, back)
             Route.Scheduled -> ScheduledScreen(go, back)
             Route.Categories -> CategoriesScreen(back)
             Route.Pinned -> PinnedScreen(back)

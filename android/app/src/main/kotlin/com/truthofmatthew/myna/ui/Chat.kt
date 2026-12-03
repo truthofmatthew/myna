@@ -219,8 +219,13 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                             item("Notification sound", Ic.Bell) { Notify.soundSettings(context) }
                             if (addresses.size == 1 && !data.known) item("Add to contacts", Ic.Person) { addContact(context, addresses[0]) }
                             if (addresses.size == 1) item(if (data.blocked) "Unblock number" else "Block number", Ic.Block) {
-                                if (!data.isDefault) Toast.makeText(context, "Make Myna your default messaging app to block numbers", Toast.LENGTH_LONG).show()
-                                else Block.block(context, addresses[0], !data.blocked)
+                                val number = addresses[0]
+                                val blocking = !data.blocked
+                                Thread {
+                                    val phoneWide = Block.block(context, number, blocking)
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(context, blockedMessage(blocking, 1, phoneWide), Toast.LENGTH_LONG).show() }
+                                }.start()
+                                if (blocking) back()
                             }
                         }
                     }
