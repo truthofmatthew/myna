@@ -58,7 +58,7 @@ The Mac screenshots use made-up texts: run the Mac app with `-demo messages` (or
 
 ## Install
 
-Download everything from [Releases](https://github.com/truthofmatthew/myna/releases/latest). Pick the guide that fits you.
+Download everything from [Releases](https://github.com/truthofmatthew/myna/releases/latest). Pick the guide that fits you. Not technical? The [step-by-step guide](https://truthofmatthew.com/projects/myna/guide/) ([فارسی](https://truthofmatthew.com/projects/myna/guide/fa/)) explains what Myna is and how to set it up in plain words.
 
 ### The simple way
 
