@@ -84,10 +84,24 @@ object Phone {
         return out
     }
 
-    fun messages(context: Context, thread: Long): List<Message> {
+    /**
+     * The newest [limit] messages of [thread], oldest first (0 for all). Chats load a page and ask for more as you
+     * scroll up: a 5,000-message conversation took seconds to load whole.
+     */
+    fun messages(context: Context, thread: Long, limit: Int = 0, addresses: List<String> = emptyList()): List<Message> {
         if (!canRead(context)) return emptyList()
-        return (sms(context, "thread_id = ?", arrayOf(thread.toString())) + mms(context, "thread_id = ?", arrayOf(thread.toString())))
-            .sortedBy { it.date }
+        val args = arrayOf(thread.toString())
+        // In a one-to-one chat every MMS is from or to that one number, so its address needs no lookup.
+        val known = addresses.singleOrNull()
+        val all = sms(context, "thread_id = ?", args, limit) + mms(context, "thread_id = ?", args, limit, known)
+        return all.sortedBy { it.date }.let { if (limit > 0) it.takeLast(limit) else it }
+    }
+
+    /** The unread incoming messages of [thread], oldest first, at most [limit]: what a notification shows. */
+    fun unread(context: Context, thread: Long, limit: Int = 8): List<Message> {
+        val args = arrayOf(thread.toString())
+        return (sms(context, "thread_id = ? AND read = 0 AND type = 1", args, limit) + mms(context, "thread_id = ? AND read = 0 AND msg_box = 1", args, limit))
+            .sortedBy { it.date }.takeLast(limit)
     }
 
     fun sms(context: Context, where: String?, args: Array<String>?, limit: Int = 0): List<Message> {
@@ -101,31 +115,36 @@ object Phone {
         return out
     }
 
-    fun mms(context: Context, where: String?, args: Array<String>?, limit: Int = 0): List<Message> {
+    /** MMS rows, with all their parts read in one query rather than one per message. [knownAddress] skips the address lookup. */
+    fun mms(context: Context, where: String?, args: Array<String>?, limit: Int = 0, knownAddress: String? = null): List<Message> {
         val r = context.contentResolver
-        val out = ArrayList<Message>()
         val sort = "date DESC" + if (limit > 0) " LIMIT $limit" else ""
+        class Row(val id: Long, val thread: Long, val date: Long, val box: Int, val read: Boolean, val sub: Int, val subject: String?, val pending: Boolean)
+        val rows = ArrayList<Row>()
         r.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "thread_id", "date", "msg_box", "read", "sub_id", "sub", "m_type"), where, args, sort)?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val parts = ArrayList<Part>()
-                val text = StringBuilder()
-                r.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text", "name", "cl"), "mid = ?", arrayOf(id.toString()), null)?.use { p ->
-                    while (p.moveToNext()) {
-                        val type = p.getString(1).orEmpty()
-                        when {
-                            type == "application/smil" -> {}
-                            type == "text/plain" -> p.getString(2)?.let { if (text.isNotEmpty()) text.append('\n'); text.append(it) }
-                            else -> parts += Part(Uri.parse("content://mms/part/${p.getLong(0)}"), type, p.getString(3) ?: p.getString(4))
-                        }
+            while (c.moveToNext()) rows += Row(c.getLong(0), c.getLong(1), c.getLong(2), c.getInt(3), c.getInt(4) == 1, c.getInt(5), c.getString(6), c.getInt(7) == 130)
+        }
+        if (rows.isEmpty()) return emptyList()
+        val parts = HashMap<Long, MutableList<Part>>()
+        val texts = HashMap<Long, StringBuilder>()
+        // SQLite allows at most 999 parameters; ids are numbers from the provider, so they go in the query directly.
+        rows.chunked(500).forEach { chunk ->
+            r.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text", "name", "cl", "mid"), "mid IN (${chunk.joinToString(",") { it.id.toString() }})", null, "seq")?.use { p ->
+                while (p.moveToNext()) {
+                    val mid = p.getLong(5)
+                    val type = p.getString(1).orEmpty()
+                    when {
+                        type == "application/smil" -> {}
+                        type == "text/plain" -> p.getString(2)?.let { val t = texts.getOrPut(mid) { StringBuilder() }; if (t.isNotEmpty()) t.append('\n'); t.append(it) }
+                        else -> parts.getOrPut(mid) { ArrayList() } += Part(Uri.parse("content://mms/part/${p.getLong(0)}"), type, p.getString(3) ?: p.getString(4))
                     }
                 }
-                val box = c.getInt(3)
-                out += Message(id, true, c.getLong(1), mmsAddress(context, id, box == 1), text.toString(), c.getLong(2) * 1000, box,
-                    c.getInt(4) == 1, c.getInt(5), c.getString(6)?.let(::decodeSubject), parts, pending = c.getInt(7) == 130)
             }
         }
-        return out
+        return rows.map { m ->
+            Message(m.id, true, m.thread, knownAddress ?: mmsAddress(context, m.id, m.box == 1), texts[m.id]?.toString().orEmpty(), m.date * 1000, m.box,
+                m.read, m.sub, m.subject?.let(::decodeSubject), parts[m.id].orEmpty(), pending = m.pending)
+        }
     }
 
     /** The sender of an incoming MMS, or the recipients of a sent one. */
@@ -159,8 +178,18 @@ object Phone {
 
     fun threadFor(context: Context, addresses: Collection<String>): Long = Telephony.Threads.getOrCreateThreadId(context, addresses.toSet())
 
-    fun addressesOf(context: Context, thread: Long): List<String> =
-        conversations(context).firstOrNull { it.thread == thread }?.addresses.orEmpty()
+    /** The numbers in one conversation: one thread row and its addresses, not the whole list. */
+    fun addressesOf(context: Context, thread: Long): List<String> {
+        if (!canRead(context)) return emptyList()
+        val uri = Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        val ids = context.contentResolver.query(uri, arrayOf("recipient_ids"), "_id = ?", arrayOf(thread.toString()), null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }?.split(' ')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+        if (ids.isEmpty()) return emptyList()
+        return buildList {
+            context.contentResolver.query(Uri.parse("content://mms-sms/canonical-addresses"), arrayOf("_id", "address"),
+                "_id IN (${ids.joinToString(",")})", null, null)?.use { c -> while (c.moveToNext()) c.getString(1)?.takeIf { it.isNotEmpty() }?.let(::add) }
+        }
+    }
 
     // Writing needs the SMS role; without it the provider ignores us.
 

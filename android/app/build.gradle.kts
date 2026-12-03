@@ -17,6 +17,12 @@ android {
         versionName = "0.2.0"
     }
     buildFeatures { compose = true }
+    // R8 shrinks and optimizes release builds; Compose in particular runs far smoother optimized.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+    }
 
     // Release signing: local.properties (not in git) holds releaseKeystoreProperties=<path to keystore.properties>.
     // Without it, release builds come out unsigned.

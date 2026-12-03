@@ -140,7 +140,7 @@ class MessagesActivity : ComponentActivity() {
                 val to = Uri.decode(data.schemeSpecificPart.substringBefore('?')).split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
                 val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
                     ?: data.schemeSpecificPart.substringAfter("body=", "").substringBefore('&').let(Uri::decode)
-                if (to.isEmpty()) stack.add(Route.New(body)) else stack.add(Route.Chat(Phone.threadFor(this, to), to, body))
+                if (to.isEmpty()) stack.add(Route.New(body)) else openChat(this, to, { stack.add(it) }, body)
             }
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
@@ -183,6 +183,12 @@ class MessagesActivity : ComponentActivity() {
 }
 
 val Context.activity get() = this as MessagesActivity
+
+/** Opens the chat with [numbers]; finding (or making) its conversation id asks the phone's store, so it runs in the background. */
+fun openChat(context: Context, numbers: List<String>, go: (Route) -> Unit, text: String = "", attachments: List<Uri> = emptyList()) {
+    val main = Handler(Looper.getMainLooper())
+    Thread { val thread = Phone.threadFor(context, numbers); main.post { go(Route.Chat(thread, numbers, text, attachments)) } }.start()
+}
 
 /** Loads [load] off the main thread, again whenever messages, settings or Myna's own data change. */
 @Composable

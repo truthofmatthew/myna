@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -86,7 +87,7 @@ fun NewScreen(route: Route.New, go: (Route) -> Unit, back: () -> Unit) {
     val recent = live(emptyList<List<String>>()) { Phone.conversations(this).take(20).map { it.addresses } }
     val matches = if (query.isBlank()) emptyList() else contacts.filter { it.name.contains(query, true) || it.number.filter(Char::isDigit).contains(query.filter(Char::isDigit).ifEmpty { "\u0000" }) }.take(50)
     fun add(n: String) { if (n.isNotBlank() && n !in recipients) recipients += n.trim(); query = "" }
-    fun start(list: List<String>) = go(Route.Chat(Phone.threadFor(context, list), list, route.text, route.attachments))
+    fun start(list: List<String>) = openChat(context, list, go, route.text, route.attachments)
 
     androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
@@ -143,12 +144,16 @@ private fun PersonRow(name: String, number: String, photo: Uri?, onClick: () -> 
 fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    // Search once typing pauses, not on every letter: each search reads the whole message store.
+    var settled by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(query) { kotlinx.coroutines.delay(300); settled = query.trim() }
     val focus = remember { FocusRequester() }
-    val conversations = live(emptyList<Item>(), query) {
+    val conversations = live(emptyList<Item>(), settled) {
+        val query = settled
         if (query.isBlank()) emptyList() else Phone.conversations(this).map { c -> Item(c, Phone.title(this, c.addresses), null, false, null, emptySet(), -1) }
             .filter { it.title.contains(query, true) || it.c.addresses.any { a -> a.contains(query) } }
     }
-    val messages = live(emptyList<Message>(), query) { Phone.search(this, query) }
+    val messages = live(emptyList<Message>(), settled) { if (settled.length < 2) emptyList() else Phone.search(this, settled) }
     androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         TopBar("", back) {
@@ -228,7 +233,8 @@ fun TrashScreen(back: () -> Unit) {
 @Composable
 fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
-    val numbers = live(emptyList<String>()) { Block.numbers(this) }
+    // Names are looked up here, off the main thread, with the list.
+    val numbers = live(emptyList<Pair<String, String>>()) { Block.numbers(this).map { it to Phone.name(this, it) } }
     val phrases = live(emptyList<String>()) { Local.phrases(this) }
     val texts = live(emptyList<com.truthofmatthew.myna.sms.BlockedText>()) { Local.blockedTexts(this) }
     val isDefault = live(true) { Phone.isDefault(this) }
@@ -237,8 +243,8 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     var addPhrase by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
     val digits = find.filter(Char::isDigit)
-    val shownNumbers = if (find.isBlank()) numbers else numbers.filter { n ->
-        (digits.isNotEmpty() && n.filter(Char::isDigit).contains(digits)) || Phone.name(context, n).contains(find, ignoreCase = true) || n.contains(find)
+    val shownNumbers = if (find.isBlank()) numbers else numbers.filter { (n, name) ->
+        (digits.isNotEmpty() && n.filter(Char::isDigit).contains(digits)) || name.contains(find, ignoreCase = true) || n.contains(find)
     }
     Page("Block numbers and spam", back) {
         if (!isDefault) item { Banner("Myna isn't your default messaging app", "Numbers you block here are hidden in Myna. Make Myna the default to block them for the whole phone and see the phone's own block list.", "Set as default") { context.activity.becomeDefault() } }
@@ -250,14 +256,17 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
                 textStyle = TextStyle(fontFamily = Vazir, textDirection = androidx.compose.ui.text.style.TextDirection.Content, color = ui.text, fontSize = 16.sp),
                 decorationBox = { inner -> if (find.isEmpty()) Text("Search blocked numbers", color = ui.subtext, fontSize = 16.sp); inner() })
         }
-        item {
-            CardGroup {
-                ListRow("Add number", icon = Ic.Add) { addNumber = true }
+        // One lazy row per number: with hundreds blocked, drawing them all at once froze the screen.
+        item(key = "add-number") {
+            Column(Modifier.cardItem(first = true, last = shownNumbers.isEmpty())) { ListRow("Add number", icon = Ic.Add) { addNumber = true } }
+        }
+        itemsIndexed(shownNumbers, key = { _, it -> "blocked-" + it.first }) { i, (n, name) ->
+            Column(Modifier.cardItem(first = false, last = i == shownNumbers.lastIndex)) {
+                Divider()
                 // Tap a number to read its messages, like any conversation.
-                shownNumbers.forEach { n -> Divider(); ListRow(Phone.name(context, n), n.takeIf { Phone.name(context, n) != n } ?: "Tap to see messages", trailing = {
-                    IconButton({ Thread { Block.block(context, n, false) }.start() }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) } }) {
-                    go(Route.Chat(Phone.threadFor(context, listOf(n)), listOf(n)))
-                } }
+                ListRow(name, n.takeIf { name != n } ?: "Tap to see messages", trailing = {
+                    IconButton({ Thread { Block.block(context, n, false) }.start() }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) }
+                }) { openChat(context, listOf(n), go) }
             }
         }
         item { SectionLabel("Blocked phrases") }
@@ -269,9 +278,8 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
         }
         item { SectionLabel("Blocked messages") }
         if (texts.isEmpty()) item { Hint("No blocked messages") }
-        else item {
-            CardGroup {
-                texts.forEachIndexed { i, t ->
+        else itemsIndexed(texts, key = { _, t -> "text-${t.id}" }) { i, t ->
+            Column(Modifier.cardItem(first = i == 0, last = i == texts.lastIndex)) {
                     var menu by remember { mutableStateOf(false) }
                     if (i > 0) Divider()
                     Box {
@@ -288,7 +296,6 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
                             DropdownMenuItem({ Text("Delete") }, { menu = false; Local.deleteBlocked(context, t.id) })
                         }
                     }
-                }
             }
         }
     }
@@ -314,7 +321,7 @@ fun ScheduledScreen(go: (Route) -> Unit, back: () -> Unit) {
                     DropdownMenuItem({ Text("Send now") }, {
                         menu = false; Schedule.cancel(context, s.id); Send.message(context, s.addresses, s.body, s.sub, s.attachments.map(Uri::parse))
                     })
-                    DropdownMenuItem({ Text("Open conversation") }, { menu = false; go(Route.Chat(Phone.threadFor(context, s.addresses), s.addresses)) })
+                    DropdownMenuItem({ Text("Open conversation") }, { menu = false; openChat(context, s.addresses, go) })
                     DropdownMenuItem({ Text("Delete") }, { menu = false; Schedule.cancel(context, s.id) })
                 }
             }

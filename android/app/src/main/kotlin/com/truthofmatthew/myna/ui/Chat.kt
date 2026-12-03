@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 
 data class ChatData(
+    val addresses: List<String> = emptyList(),
     val messages: List<Message> = emptyList(),
     val scheduled: List<Scheduled> = emptyList(),
     val starred: Set<String> = emptySet(),
@@ -129,14 +130,17 @@ data class ChatData(
 fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val thread = route.thread
-    val addresses = route.addresses.ifEmpty { remember(thread) { Phone.addressesOf(context, thread) } }
-    val data = live(ChatData(), thread) {
-        val all = Phone.messages(this, thread)
-        ChatData(all, Local.scheduled(this).filter { s -> s.addresses.toSet() == addresses.toSet() }, Local.starred(this), Phone.sims(this),
+    // Older messages load in pages as you scroll up (see the effect below the list state).
+    var limit by remember(thread) { mutableIntStateOf(PAGE) }
+    val data = live(ChatData(), thread, limit) {
+        val addresses = route.addresses.ifEmpty { Phone.addressesOf(this, thread) }
+        val all = Phone.messages(this, thread, limit, addresses)
+        ChatData(addresses, all, Local.scheduled(this).filter { s -> s.addresses.toSet() == addresses.toSet() }, Local.starred(this), Phone.sims(this),
             addresses.associateWith { Phone.name(this, it) }, addresses.singleOrNull()?.let { Phone.contact(this, it)?.photo },
             thread in Local.pinned(this), addresses.size == 1 && Block.isBlocked(this, addresses[0]),
             addresses.size != 1 || Phone.contact(this, addresses[0]) != null, Phone.isDefault(this), true)
     }
+    val addresses = route.addresses.ifEmpty { data.addresses }
     val title = addresses.joinToString(", ") { data.names[it] ?: it }
 
     // Opening a chat reads it, like Samsung Messages; new texts that arrive while it's open are read too.
@@ -175,8 +179,17 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     }.asReversed()
     val hits = remember(query, rows) { if (query.length < 2) emptyList() else rows.indices.filter { (rows[it] as? ChatRow.Msg)?.m?.body?.contains(query, true) == true } }
     LaunchedEffect(route.focus, rows.size) {
-        route.focus?.let { key -> rows.indexOfFirst { (it as? ChatRow.Msg)?.m?.key == key }.takeIf { it >= 0 }?.let { list.scrollToItem(it) } }
+        val key = route.focus ?: return@LaunchedEffect
+        val at = rows.indexOfFirst { (it as? ChatRow.Msg)?.m?.key == key }
+        // A search result older than what's loaded: load more until it's there.
+        if (at >= 0) list.scrollToItem(at) else if (data.loaded && data.messages.size >= limit) limit += PAGE * 3
     }
+    // Near the oldest loaded message: load the next page.
+    val nearOldest by remember { androidx.compose.runtime.derivedStateOf {
+        val info = list.layoutInfo
+        info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 15
+    } }
+    LaunchedEffect(nearOldest, data.messages.size) { if (nearOldest && data.loaded && data.messages.size >= limit) limit += PAGE }
     LaunchedEffect(hits, hit) { hits.getOrNull(hit)?.let { list.animateScrollToItem(it) } }
 
     Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
@@ -323,6 +336,8 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     }
 }
 
+private const val PAGE = 300
+
 private val usedPrefill: MutableSet<Route.Chat> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
 
 sealed interface ChatRow {
@@ -365,7 +380,8 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
                         Spacer(Modifier.width(10.dp))
                         Box(Modifier.clip(CircleShape).background(ui.card).clickable { onAction("download") }.padding(8.dp)) { Icon(Ic.Download, "Download", tint = ui.text) }
                     }
-                    if (m.body.isNotEmpty()) Text(linkify(m.body, highlight, if (mine) ui.sentText else ui.link), Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    val linkColor = if (mine) ui.sentText else ui.link
+                    if (m.body.isNotEmpty()) Text(remember(m.body, highlight, linkColor) { linkify(m.body, highlight, linkColor) }, Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                         color = textColor, fontSize = (16 * scale).sp, lineHeight = (21 * scale).sp)
                     if (m.incoming && !selecting) CodeButton(m.body)
                 }
@@ -482,7 +498,8 @@ private fun linkify(text: String, highlight: String?, linkColor: Color): Annotat
         val matcher = pattern.matcher(text)
         while (matcher.find()) {
             val s = matcher.group()
-            if (pattern == Patterns.PHONE && s.count(Char::isDigit) < 7) continue // shorter runs are codes or amounts
+            // Shorter runs are codes or amounts; dots and slashes make a date (1405.07.08), not a phone number.
+            if (pattern == Patterns.PHONE && (s.count(Char::isDigit) < 7 || s.any { it == '.' || it == '/' })) continue
             // WEB_URL also matches bare non-Latin words; a link needs a scheme, www. or a Latin domain.
             if (pattern == Patterns.WEB_URL && !(s.contains("://") || s.startsWith("www.", true) || Regex("[A-Za-z0-9-]+\\.[A-Za-z]{2,}").containsMatchIn(s))) continue
             addLink(LinkAnnotation.Url(url(s), style), matcher.start(), matcher.end())

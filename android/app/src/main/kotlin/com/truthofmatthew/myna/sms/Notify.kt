@@ -34,7 +34,7 @@ object Notify {
     fun incoming(context: Context, thread: Long) {
         if (MessagesActivity.visibleThread == thread) return
         channels(context)
-        val unread = Phone.messages(context, thread).filter { it.incoming && !it.read }.takeLast(8)
+        val unread = Phone.unread(context, thread)
         val nm = context.getSystemService(NotificationManager::class.java)
         if (unread.isEmpty()) { nm.cancel(thread.toInt()); return }
         val addresses = Phone.addressesOf(context, thread).ifEmpty { listOf(unread.last().address) }
@@ -113,7 +113,7 @@ object Notify {
                         REPLY -> {
                             val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()
                             if (!text.isNullOrBlank()) {
-                                val last = Phone.messages(context, thread).lastOrNull()
+                                val last = Phone.messages(context, thread, limit = 1).lastOrNull()
                                 Send.message(context, Phone.addressesOf(context, thread), text, last?.sub ?: -1)
                             }
                             Phone.markRead(context, thread)

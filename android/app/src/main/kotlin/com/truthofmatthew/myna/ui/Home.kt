@@ -117,8 +117,10 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
     var confirmDelete by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
 
+    // Which SIM each conversation last used, read in the background and only while the SIM filter is on.
+    val simOf = live(emptyMap<Long, Int>(), sim >= 0) { if (sim >= 0) simMap(this) else emptyMap() }
     val shown = data.items.filter { (category < 0 || category in it.categories) && (!unreadOnly || it.c.unread > 0) }
-        .let { list -> if (sim < 0) list else list.filter { item -> threadSim(context, item.c.thread) == sim } }
+        .let { list -> if (sim < 0) list else list.filter { item -> simOf[item.c.thread] == sim } }
     fun exit() { setSelecting(false); selected = emptySet() }
     androidx.activity.compose.BackHandler(selecting) { exit() }
     fun blockSelected() {
@@ -275,10 +277,11 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
 
 private fun <T> Set<T>.toggle(x: T) = if (x in this) this - x else this + x
 
-/** The SIM a conversation last used; only needed for the SIM filter. */
-private val simCache = HashMap<Long, Int>()
-private fun threadSim(context: android.content.Context, thread: Long) = simCache.getOrPut(thread) {
-    Phone.sms(context, "thread_id = ?", arrayOf(thread.toString()), 1).firstOrNull()?.sub ?: -1
+/** The SIM each conversation last used: one pass over the texts instead of a query per conversation. */
+private fun simMap(context: android.content.Context): Map<Long, Int> = buildMap {
+    context.contentResolver.query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "sub_id"), null, null, "date DESC")?.use { c ->
+        while (c.moveToNext()) if (!containsKey(c.getLong(0))) put(c.getLong(0), c.getInt(1))
+    }
 }
 
 /** Swipe right to call, left to mark read or unread; the row springs back either way. */
@@ -322,7 +325,7 @@ fun ConversationRow(item: Item, selecting: Boolean, checked: Boolean, onClick: (
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ui.text)
-                Text(shortTime(context, c.date), fontSize = 14.sp, color = if (c.unread > 0) ui.accent else ui.subtext)
+                Text(remember(c.date) { shortTime(context, c.date) }, fontSize = 14.sp, color = if (c.unread > 0) ui.accent else ui.subtext)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val snippet = when {
@@ -404,7 +407,7 @@ private fun ContactsTab(go: (Route) -> Unit) {
     }) {
         if (shown.isEmpty()) item { Empty(if (contacts.isEmpty()) "No contacts" else "No results") }
         items(shown, key = { it.name + it.number }) { c ->
-            Row(Modifier.fillMaxWidth().clickable { go(Route.Chat(Phone.threadFor(context, listOf(c.number)), listOf(c.number))) }
+            Row(Modifier.fillMaxWidth().clickable { openChat(context, listOf(c.number), go) }
                 .padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(c.name, c.photo, 44.dp)
                 Spacer(Modifier.width(16.dp))
