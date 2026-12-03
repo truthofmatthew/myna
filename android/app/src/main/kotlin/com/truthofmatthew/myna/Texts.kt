@@ -1,20 +1,14 @@
 package com.truthofmatthew.myna
 
 import android.Manifest
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Telephony
-import android.telephony.SmsManager
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Text messages for the Mac: reads the phone's SMS store, watches it for new messages, and sends texts.
@@ -26,16 +20,9 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
     private val handler = Handler(thread.looper)
     private val names = HashMap<String, String?>()
     private var lastId = 0L
-    private val nextRequest = AtomicInteger(1)
 
     private val observer = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) = pushNew()
-    }
-
-    private val sentReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, intent: Intent) {
-            send(JSONObject().put("t", "sms.sent").put("ref", intent.getStringExtra("ref")).put("ok", resultCode == android.app.Activity.RESULT_OK))
-        }
     }
 
     private val allowed get() = context.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
@@ -44,13 +31,11 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
         if (!allowed) return@post
         lastId = query("1=1", emptyArray(), 1).firstOrNull()?.getLong("id") ?: 0L
         resolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
-        context.registerReceiver(sentReceiver, IntentFilter(ACTION_SENT), Context.RECEIVER_NOT_EXPORTED)
     }
 
     fun stop() {
         handler.post {
             runCatching { resolver.unregisterContentObserver(observer) }
-            runCatching { context.unregisterReceiver(sentReceiver) }
             thread.quitSafely()
         }
     }
@@ -61,8 +46,14 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
             "sms.sync" -> sync(message.optInt("limit"), message.optLong("since"))
             "sms.send" -> sendText(message.optString("to"), message.optString("body"), message.optString("ref"))
             "sms.read" -> {
-                // Prefer Samsung's own "Mark as read" button; otherwise the Mac adds it to a batch.
-                val done = Notifications.active?.markRead(message.optString("address"), message.optString("name").ifEmpty { null }) == true
+                // As the SMS app Myna marks them itself; otherwise it presses Samsung's own "Mark as read" button,
+                // and failing that the Mac adds them to a batch.
+                val ids = message.optJSONArray("ids")
+                val done = if (com.truthofmatthew.myna.sms.Phone.isDefault(context) && ids != null) {
+                    val v = android.content.ContentValues().apply { put("read", 1); put("seen", 1) }
+                    for (i in 0 until ids.length()) resolver.update(android.content.ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, ids.getLong(i)), v, null, null)
+                    true
+                } else Notifications.active?.markRead(message.optString("address"), message.optString("name").ifEmpty { null }) == true
                 send(JSONObject().put("t", "sms.read.done").put("ids", message.optJSONArray("ids")).put("ok", done))
             }
             "sms.batch" -> {
@@ -83,13 +74,8 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
         if (to.isBlank() || body.isEmpty() || context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             return send(JSONObject().put("t", "sms.sent").put("ref", ref).put("ok", false))
         }
-        val sms = context.getSystemService(SmsManager::class.java)
-        val parts = sms.divideMessage(body)
-        // Only the last part reports back; the text counts as sent once all of it went out.
-        val done = PendingIntent.getBroadcast(context, nextRequest.getAndIncrement(),
-            Intent(ACTION_SENT).setPackage(context.packageName).putExtra("ref", ref), PendingIntent.FLAG_IMMUTABLE)
-        val sent = ArrayList<PendingIntent?>(parts.map { null }).apply { set(size - 1, done) }
-        sms.sendMultipartTextMessage(to, null, parts, sent, null)
+        // Through Myna's sender, which also stores the text when Myna is the SMS app.
+        com.truthofmatthew.myna.sms.Send.sms(context, to, body) { ok -> send(JSONObject().put("t", "sms.sent").put("ref", ref).put("ok", ok)) }
     }
 
     /**
@@ -161,7 +147,6 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
     private fun name(address: String): String? = names.getOrPut(address) { contactName(context, address) }
 
     companion object {
-        private const val ACTION_SENT = "com.truthofmatthew.myna.SMS_SENT"
         // About 1 MB of JSON at most, well under the 4 MB frame limit.
         private const val PAGE = 1000
     }

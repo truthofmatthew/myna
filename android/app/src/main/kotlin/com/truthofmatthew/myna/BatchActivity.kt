@@ -45,11 +45,12 @@ class BatchActivity : Activity() {
         val batch = Batch.load(this)?.let { JSONObject(it) }
         when {
             batch != null -> {
-                text.text = "Your Mac wants to ${summary(batch)}.\n\nMyna becomes your SMS app for a moment to do it. Afterwards, pick Samsung Messages again in Default apps; Myna opens it for you."
+                text.text = if (roles.isRoleHeld(RoleManager.ROLE_SMS)) "Your Mac wants to ${summary(batch)}."
+                else "Your Mac wants to ${summary(batch)}.\n\nMyna becomes your SMS app for a moment to do it. Afterwards, pick Samsung Messages again in Default apps; Myna opens it for you."
                 button.text = "Continue"
                 button.setOnClickListener { apply() }
             }
-            Telephony.Sms.getDefaultSmsPackage(this) == packageName -> {
+            Batch.temporary(this) -> {
                 text.text = "Done. Now pick Samsung Messages as your SMS app again, or you'll miss picture messages."
                 button.text = "Choose SMS App"
                 button.setOnClickListener { handBack(this) }
@@ -64,6 +65,7 @@ class BatchActivity : Activity() {
 
     private fun apply() {
         if (!roles.isRoleHeld(RoleManager.ROLE_SMS)) {
+            Batch.setTemporary(this, true)
             startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 1)
             return
         }
@@ -74,7 +76,7 @@ class BatchActivity : Activity() {
             val result = run(batch)
             Batch.clear(this)
             LinkService.sendToMac(result)
-            runOnUiThread { button.isEnabled = true; show(); handBack(this) }
+            runOnUiThread { button.isEnabled = true; show(); if (Batch.temporary(this)) handBack(this) else finish() }
         }.start()
     }
 

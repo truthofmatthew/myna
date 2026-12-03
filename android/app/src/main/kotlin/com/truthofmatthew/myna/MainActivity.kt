@@ -84,7 +84,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         // Left over from a batch: while Myna is the SMS app, Samsung Messages doesn't get texts.
-        giveBack.visibility = if (android.provider.Telephony.Sms.getDefaultSmsPackage(this) == packageName) android.view.View.VISIBLE else android.view.View.GONE
+        giveBack.visibility = if (Batch.temporary(this)) android.view.View.VISIBLE else android.view.View.GONE
         val pairing = Pairing.load(this)
         if (pairing == null) {
             title.text = "Pair with your Mac"

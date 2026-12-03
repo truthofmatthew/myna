@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Myna shares through its FileProvider: attachment copies, camera shots, voice notes, scheduled attachments. -->
+<paths>
+    <cache-path name="share" path="share/" />
+    <cache-path name="camera" path="camera/" />
+    <cache-path name="voice" path="voice/" />
+    <files-path name="scheduled" path="scheduled/" />
+</paths>

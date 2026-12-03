@@ -1,0 +1,477 @@
+package com.truthofmatthew.myna.ui
+
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.provider.Telephony
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.truthofmatthew.myna.MainActivity
+import com.truthofmatthew.myna.sms.Block
+import com.truthofmatthew.myna.sms.Contact
+import com.truthofmatthew.myna.sms.Local
+import com.truthofmatthew.myna.sms.Message
+import com.truthofmatthew.myna.sms.Phone
+import com.truthofmatthew.myna.sms.Schedule
+import com.truthofmatthew.myna.sms.Send
+import com.truthofmatthew.myna.sms.Trash
+
+/** Screen with a plain top bar and a scrolling body. */
+@Composable
+private fun Page(title: String, back: () -> Unit, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+                 body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.navigationBars)) {
+        TopBar(title, back, actions)
+        LazyColumn(Modifier.fillMaxSize(), content = body)
+    }
+}
+
+// New conversation.
+
+@Composable
+fun NewScreen(route: Route.New, go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    val recipients = remember { mutableStateListOf<String>() }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val contacts = live(emptyList<Contact>()) { Phone.allContacts(this) }
+    val recent = live(emptyList<List<String>>()) { Phone.conversations(this).take(20).map { it.addresses } }
+    val matches = if (query.isBlank()) emptyList() else contacts.filter { it.name.contains(query, true) || it.number.filter(Char::isDigit).contains(query.filter(Char::isDigit).ifEmpty { "\u0000" }) }.take(50)
+    fun add(n: String) { if (n.isNotBlank() && n !in recipients) recipients += n.trim(); query = "" }
+    fun start(list: List<String>) = go(Route.Chat(Phone.threadFor(context, list), list, route.text, route.attachments))
+
+    androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+        TopBar("New conversation", back)
+        CardGroup {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    recipients.forEach { r ->
+                        Row(Modifier.padding(vertical = 2.dp).clip(CircleShape).background(ui.chip).clickable { recipients.remove(r) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(Phone.name(context, r), fontSize = 15.sp, color = ui.text)
+                            Icon(Ic.Close, "Remove", Modifier.padding(start = 6.dp).size(14.dp), tint = ui.subtext)
+                        }
+                    }
+                    BasicTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus).padding(vertical = 10.dp), singleLine = true,
+                        textStyle = TextStyle(color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions { if (query.isNotBlank()) add(query) else if (recipients.isNotEmpty()) start(recipients) },
+                        decorationBox = { inner -> if (query.isEmpty()) Text("Recipient", color = ui.subtext, fontSize = 17.sp); inner() })
+                }
+                IconButton({ if (query.isNotBlank()) add(query) }) { Icon(Ic.Add, "Add recipient", tint = ui.text) }
+            }
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            if (query.isBlank() && recipients.isEmpty()) {
+                item { SectionLabel("Recent") }
+                items(recent) { r ->
+                    PersonRow(Phone.title(context, r), r.joinToString(", "), if (r.size == 1) Phone.contact(context, r[0])?.photo else null) { start(r) }
+                }
+            }
+            if (query.isNotBlank() && matches.isEmpty()) item { PersonRow(query, "Send to this number", null) { add(query) } }
+            items(matches, key = { it.name + it.number }) { c -> PersonRow(c.name, c.number, c.photo) { add(c.number) } }
+        }
+        if (recipients.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
+            PillButton(if (route.attachments.isNotEmpty() || route.text.isNotEmpty()) "Continue" else "Write message") { start(recipients.toList()) }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(name: String, number: String, photo: Uri?, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(name, photo, 44.dp)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, fontSize = 17.sp, color = ui.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(number, fontSize = 13.sp, color = ui.subtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+// Search.
+
+@Composable
+fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val conversations = live(emptyList<Item>(), query) {
+        if (query.isBlank()) emptyList() else Phone.conversations(this).map { c -> Item(c, Phone.title(this, c.addresses), null, false, null, emptySet(), -1) }
+            .filter { it.title.contains(query, true) || it.c.addresses.any { a -> a.contains(query) } }
+    }
+    val messages = live(emptyList<Message>(), query) { Phone.search(this, query) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+        TopBar("", back) {
+            BasicTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus).clip(CircleShape).background(ui.chip).padding(horizontal = 16.dp, vertical = 10.dp),
+                singleLine = true, textStyle = TextStyle(color = ui.text, fontSize = 17.sp), cursorBrush = SolidColor(ui.accent),
+                decorationBox = { inner -> if (query.isEmpty()) Text("Search", color = ui.subtext, fontSize = 17.sp); inner() })
+            Spacer(Modifier.width(12.dp))
+        }
+        LazyColumn {
+            if (conversations.isNotEmpty()) {
+                item { SectionLabel("Conversations") }
+                item { CardGroup { conversations.take(10).forEachIndexed { i, it -> if (i > 0) Divider(88.dp); ConversationRow(it, false, false, { go(Route.Chat(it.c.thread, it.c.addresses)) }, {}) } } }
+            }
+            if (messages.isNotEmpty()) {
+                item { SectionLabel("Messages (${messages.size})") }
+                items(messages, key = { it.key }) { m -> MessageRow(m, query) { go(Route.Chat(m.thread, emptyList(), focus = m.key)) } }
+            }
+            if (query.length > 1 && conversations.isEmpty() && messages.isEmpty()) item { Empty("No results found") }
+        }
+    }
+}
+
+@Composable
+private fun MessageRow(m: Message, query: String?, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    val context = LocalContext.current
+    ListRow(Phone.name(context, m.address.substringBefore(',')),
+        m.body.ifEmpty { if (m.parts.isNotEmpty()) "Attachment" else "" }.let { b ->
+            if (query.isNullOrBlank()) b else b.indexOf(query, ignoreCase = true).let { i -> if (i > 40) "…" + b.substring(i - 30) else b }
+        }.take(160) + "\n" + shortTime(context, m.date),
+        onLong = onLong, onClick = onClick)
+}
+
+// Starred.
+
+@Composable
+fun StarredScreen(go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    val messages = live(emptyList<Message>()) { Local.starred(this).mapNotNull { Phone.message(this, it) }.sortedByDescending { it.date } }
+    Page("Starred messages", back) {
+        if (messages.isEmpty()) item { Empty("No starred messages\nTouch and hold a message, then tap Star message.") }
+        items(messages, key = { it.key }) { m -> MessageRow(m, null, onLong = { Local.star(context, m, false) }) { go(Route.Chat(m.thread, emptyList(), focus = m.key)) } }
+    }
+}
+
+// Trash.
+
+@Composable
+fun TrashScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val items = live(emptyList<Trash.Item>()) { Trash.items(this) }
+    var confirm by remember { mutableStateOf(false) }
+    Page("Trash", back, actions = { if (items.isNotEmpty()) TextButton({ confirm = true }) { Text("Empty", color = ui.text) } }) {
+        item { Hint("Deleted messages stay here for 30 days. Tap one to restore it to its conversation.") }
+        if (items.isEmpty()) item { Empty("No messages in Trash") }
+        items(items, key = { it.row }) { t ->
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                ListRow(Phone.name(context, t.address.substringBefore(',')), t.body.ifEmpty { "${t.files.size} attachment(s)" }.take(140) + "\nDeleted message from " + shortTime(context, t.date)) { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = ui.card) {
+                    DropdownMenuItem({ Text("Restore") }, {
+                        menu = false
+                        if (!Phone.isDefault(context)) Toast.makeText(context, "Make Myna your default messaging app to restore", Toast.LENGTH_LONG).show()
+                        else Thread { Trash.restore(context, t); Local.changed() }.start()
+                    })
+                    DropdownMenuItem({ Text("Delete permanently") }, { menu = false; Trash.forget(context, t) })
+                }
+            }
+        }
+    }
+    if (confirm) Confirm("Empty Trash?", "All ${items.size} messages will be deleted permanently. This can't be undone.", "Delete", { confirm = false }) {
+        confirm = false; Thread { Trash.empty(context) }.start()
+    }
+}
+
+// Block numbers and spam.
+
+@Composable
+fun BlockedScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val numbers = live(emptyList<String>()) { Block.numbers(this) }
+    val phrases = live(emptyList<String>()) { Local.phrases(this) }
+    val texts = live(emptyList<com.truthofmatthew.myna.sms.BlockedText>()) { Local.blockedTexts(this) }
+    val isDefault = live(true) { Phone.isDefault(this) }
+    val flag = flags()
+    var addNumber by remember { mutableStateOf(false) }
+    var addPhrase by remember { mutableStateOf(false) }
+    Page("Block numbers and spam", back) {
+        if (!isDefault) item { Banner("Myna isn't your default messaging app", "Android only lets the default messaging app see and change blocked numbers.", "Set as default") { context.activity.becomeDefault() } }
+        item { CardGroup { SwitchRow("Block unknown senders", "Set aside texts from numbers that aren't in your contacts.", flag(Local.BLOCK_UNKNOWN, false)) { Local.setFlag(context, Local.BLOCK_UNKNOWN, it) } } }
+        item { SectionLabel("Blocked numbers") }
+        item {
+            CardGroup {
+                ListRow("Add number", icon = Ic.Add, enabled = isDefault) { addNumber = true }
+                numbers.forEach { n -> Divider(); ListRow(Phone.name(context, n), n.takeIf { Phone.name(context, n) != n }, trailing = {
+                    IconButton({ Block.block(context, n, false) }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) } }) }
+            }
+        }
+        item { SectionLabel("Blocked phrases") }
+        item {
+            CardGroup {
+                ListRow("Add phrase", icon = Ic.Add) { addPhrase = true }
+                phrases.forEach { p -> Divider(); ListRow(p, trailing = { IconButton({ Local.deletePhrase(context, p) }) { Icon(Ic.Close, "Remove", tint = ui.subtext) } }) }
+            }
+        }
+        item { SectionLabel("Blocked messages") }
+        if (texts.isEmpty()) item { Hint("No blocked messages") }
+        else item {
+            CardGroup {
+                texts.forEachIndexed { i, t ->
+                    var menu by remember { mutableStateOf(false) }
+                    if (i > 0) Divider()
+                    Box {
+                        ListRow(Phone.name(context, t.address), t.body.take(140) + "\n" + shortTime(context, t.date)) { menu = true }
+                        DropdownMenu(menu, { menu = false }, containerColor = ui.card) {
+                            DropdownMenuItem({ Text("Restore to Inbox") }, {
+                                menu = false
+                                if (!isDefault) return@DropdownMenuItem
+                                context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
+                                    put("address", t.address); put("body", t.body); put("date", t.date); put("read", 1); put("seen", 1)
+                                })
+                                Local.deleteBlocked(context, t.id)
+                            })
+                            DropdownMenuItem({ Text("Delete") }, { menu = false; Local.deleteBlocked(context, t.id) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (addNumber) TextPrompt("Block number", "Phone number", "", { addNumber = false }) { addNumber = false; Block.block(context, it.trim(), true) }
+    if (addPhrase) TextPrompt("Block phrase", "Texts containing this are blocked", "", { addPhrase = false }) { addPhrase = false; Local.addPhrase(context, it) }
+}
+
+// Scheduled.
+
+@Composable
+fun ScheduledScreen(go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    val list = live(emptyList<com.truthofmatthew.myna.sms.Scheduled>()) { Local.scheduled(this) }
+    Page("Scheduled messages", back) {
+        item { Hint("To schedule a message, tap + in a conversation, then Schedule message.") }
+        if (list.isEmpty()) item { Empty("No scheduled messages") }
+        items(list, key = { it.id }) { s ->
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                ListRow(Phone.title(context, s.addresses), s.body.ifEmpty { "${s.attachments.size} attachment(s)" }.take(140) + "\n" +
+                    dayLabel(context, s.at) + " " + clockTime(context, s.at)) { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = ui.card) {
+                    DropdownMenuItem({ Text("Send now") }, {
+                        menu = false; Schedule.cancel(context, s.id); Send.message(context, s.addresses, s.body, s.sub, s.attachments.map(Uri::parse))
+                    })
+                    DropdownMenuItem({ Text("Open conversation") }, { menu = false; go(Route.Chat(Phone.threadFor(context, s.addresses), s.addresses)) })
+                    DropdownMenuItem({ Text("Delete") }, { menu = false; Schedule.cancel(context, s.id) })
+                }
+            }
+        }
+    }
+}
+
+// Categories and pins.
+
+@Composable
+fun CategoriesScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val cats = live(emptyList<com.truthofmatthew.myna.sms.Category>()) { Local.categories(this) }
+    var edit by remember { mutableStateOf<com.truthofmatthew.myna.sms.Category?>(null) }
+    var add by remember { mutableStateOf(false) }
+    Page("Edit categories", back, actions = { IconButton({ add = true }) { Icon(Ic.Add, "Add category", tint = ui.text) } }) {
+        if (cats.isEmpty()) item { Empty("No categories") }
+        item {
+            CardGroup {
+                cats.forEachIndexed { i, c ->
+                    if (i > 0) Divider()
+                    ListRow(c.name, onClick = { edit = c }, trailing = {
+                        IconButton({ if (i > 0) Local.reorderCategories(context, cats.map { it.id }.toMutableList().apply { add(i - 1, removeAt(i)) }) }) { Icon(Ic.Up, "Move up", tint = ui.subtext) }
+                        IconButton({ Local.deleteCategory(context, c.id) }) { Icon(Ic.Delete, "Delete", tint = ui.subtext) }
+                    })
+                }
+            }
+        }
+    }
+    edit?.let { c -> TextPrompt("Rename category", "Name", c.name, { edit = null }) { edit = null; Local.renameCategory(context, c.id, it) } }
+    if (add) TextPrompt("Add category", "Name", "", { add = false }) { add = false; Local.addCategory(context, it) }
+}
+
+@Composable
+fun PinnedScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val pinned = live(emptyList<Pair<Long, String>>()) {
+        val all = Phone.conversations(this).associateBy { it.thread }
+        Local.pinned(this).mapNotNull { t -> all[t]?.let { t to Phone.title(this, it.addresses) } }
+    }
+    Page("Reorder pinned", back) {
+        if (pinned.isEmpty()) item { Empty("No pinned conversations") }
+        item {
+            CardGroup {
+                pinned.forEachIndexed { i, (t, title) ->
+                    if (i > 0) Divider()
+                    ListRow(title, trailing = {
+                        IconButton({ if (i > 0) Local.reorderPinned(context, pinned.map { it.first }.toMutableList().apply { add(i - 1, removeAt(i)) }) }) { Icon(Ic.Up, "Move up", tint = ui.subtext) }
+                        IconButton({ if (i < pinned.lastIndex) Local.reorderPinned(context, pinned.map { it.first }.toMutableList().apply { add(i + 1, removeAt(i)) }) }) { Icon(Ic.Down, "Move down", tint = ui.subtext) }
+                    })
+                }
+            }
+        }
+    }
+}
+
+// Settings.
+
+@Composable
+fun SettingsScreen(go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    val isDefault = live(true) { Phone.isDefault(this) }
+    val sims = live(emptyList<com.truthofmatthew.myna.sms.Sim>()) { Phone.sims(this) }
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+    val flag = flags()
+    Page("Messages settings", back) {
+        item {
+            if (isDefault) Banner("Myna is your messaging app", "Texts arrive here. You can switch back to Samsung Messages any time.", "Switch back") { context.activity.handBack() }
+            else Banner("Use Myna as your messaging app", "Right now you can read and send. Make it the default to get notifications, delete, block and receive picture messages here.", "Set as default") { context.activity.becomeDefault() }
+        }
+        item { CardGroup { SwitchRow("Conversation categories", checked = flag(Local.CATEGORIES, false)) { Local.setFlag(context, Local.CATEGORIES, it) } } }
+        item { CardGroup { SwitchRow("Trash", checked = flag(Local.TRASH, true)) { Local.setFlag(context, Local.TRASH, it) } } }
+        item { Hint("Keep deleted messages for 30 days.") }
+        item {
+            CardGroup {
+                ListRow("Notifications") { com.truthofmatthew.myna.sms.Notify.soundSettings(context) }
+                Divider()
+                SwitchRow("Show message previews", "Show the text and pictures of new messages in notifications.", flag(Local.PREVIEW, true)) { Local.setFlag(context, Local.PREVIEW, it) }
+                Divider()
+                ListRow("Block numbers and spam") { go(Route.Blocked) }
+                Divider()
+                ListRow("More settings") { go(Route.More) }
+            }
+        }
+        if (sims.isNotEmpty()) {
+            item { SectionLabel("SIM cards") }
+            item { CardGroup { sims.forEachIndexed { i, sim -> if (i > 0) Divider(); ListRow(sim.name, sim.number.ifEmpty { "Number unknown" }) } } }
+        }
+        item { SectionLabel("Your Mac") }
+        item { CardGroup { ListRow("Mac connection", "Texts, calls and the camera on your Mac") { context.startActivity(Intent(context, MainActivity::class.java)) } } }
+        item { SectionLabel("Privacy") }
+        item {
+            CardGroup {
+                ListRow("Permissions") {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                }
+            }
+        }
+        item { CardGroup { ListRow("About Messages", "Myna $version") {} } }
+    }
+}
+
+@Composable
+fun MoreSettingsScreen(go: (Route) -> Unit, back: () -> Unit) {
+    val context = LocalContext.current
+    val flag = flags()
+    Page("More settings", back) {
+        item { SectionLabel("Text messages") }
+        item {
+            CardGroup {
+                SwitchRow("Delivery reports", "Get a report when each text is delivered.", flag(Local.DELIVERY_REPORTS, false)) { Local.setFlag(context, Local.DELIVERY_REPORTS, it) }
+                Divider()
+                SwitchRow("Show text counter", "Show how many characters are left in a text.", flag(Local.TEXT_COUNTER, false)) { Local.setFlag(context, Local.TEXT_COUNTER, it) }
+            }
+        }
+        item { SectionLabel("Multimedia messages") }
+        item {
+            CardGroup {
+                SwitchRow("Send as SMS only", "Never send picture messages. Long texts go as several SMS parts, group texts go to each person separately, and attachments are off.",
+                    flag(Local.SMS_ONLY, false)) { Local.setFlag(context, Local.SMS_ONLY, it) }
+                Divider()
+                SwitchRow("Download automatically", checked = flag(Local.AUTO_DOWNLOAD, true)) { Local.setFlag(context, Local.AUTO_DOWNLOAD, it) }
+                Divider()
+                SwitchRow("Download automatically while roaming", "Roaming charges may apply.", flag(Local.AUTO_DOWNLOAD_ROAMING, false)) { Local.setFlag(context, Local.AUTO_DOWNLOAD_ROAMING, it) }
+                Divider()
+                SwitchRow("Always show subject field", checked = flag(Local.SHOW_SUBJECT, false), enabled = !flag(Local.SMS_ONLY, false)) { Local.setFlag(context, Local.SHOW_SUBJECT, it) }
+                Divider()
+                SwitchRow("Group conversations", "Send one picture message to everyone instead of separate texts.", flag(Local.GROUP_MMS, true), enabled = !flag(Local.SMS_ONLY, false)) { Local.setFlag(context, Local.GROUP_MMS, it) }
+            }
+        }
+        item { SectionLabel("Other") }
+        item {
+            CardGroup {
+                ListRow("Quick responses") { go(Route.Quick) }
+                Divider()
+                SwitchRow("Delete old messages", "Delete the oldest messages when a conversation passes 1,000 texts or 100 picture messages. Starred messages stay.",
+                    flag(Local.DELETE_OLD, false)) { Local.setFlag(context, Local.DELETE_OLD, it) }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val list = live(emptyList<Pair<Long, String>>()) { Local.quick(this) }
+    var edit by remember { mutableStateOf<Pair<Long?, String>?>(null) }
+    Page("Quick responses", back, actions = { IconButton({ edit = null to "" }) { Icon(Ic.Add, "Add quick response", tint = ui.text) } }) {
+        if (list.isEmpty()) item { Empty("No quick responses") }
+        item {
+            CardGroup {
+                list.forEachIndexed { i, (id, text) ->
+                    if (i > 0) Divider()
+                    ListRow(text, onClick = { edit = id to text }, trailing = { IconButton({ Local.deleteQuick(context, id) }) { Icon(Ic.Delete, "Delete", tint = ui.subtext) } })
+                }
+            }
+        }
+    }
+    edit?.let { (id, text) ->
+        TextPrompt(if (id == null) "Add quick response" else "Edit quick response", "Quick response", text, { edit = null }) { edit = null; Local.saveQuick(context, id, it) }
+    }
+}
+
+/**
+ * Settings as of the latest change. Lazy list rows only redraw when what they read changes, so they read
+ * this snapshot instead of SharedPreferences directly.
+ */
+@Composable
+private fun flags(): (String, Boolean) -> Boolean {
+    val context = LocalContext.current
+    val tick = Local.changes.collectAsState().value
+    val all = remember(tick) { Local.prefs(context).all }
+    return { key, default -> all[key] as? Boolean ?: default }
+}

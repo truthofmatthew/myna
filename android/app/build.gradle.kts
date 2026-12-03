@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -12,9 +13,10 @@ android {
         applicationId = "com.truthofmatthew.myna"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
+    buildFeatures { compose = true }
 
     // Release signing: local.properties (not in git) holds releaseKeystoreProperties=<path to keystore.properties>.
     // Without it, release builds come out unsigned.
@@ -29,4 +31,13 @@ android {
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    testImplementation("junit:junit:4.13.2")
 }
