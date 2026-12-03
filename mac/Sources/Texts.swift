@@ -70,6 +70,8 @@ final class Texts: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
     var isLoading: Bool { loaded < toLoad }
     /// Conversation ids selected in the list (⌘-click, ⇧-click or ⌘A for several).
     @Published var selection: Set<Int64> = []
+    /// Unsent text per conversation (MessagesView.newMessage for a new one), kept while Myna runs.
+    var drafts: [Int64: String] = [:]
     private var all: [Int64: TextMessage] = [:]
     private var synced = false
     /// True once a load finished; a reconnect then asks only for what changed. A load cut short starts over.
@@ -89,7 +91,10 @@ final class Texts: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Text message")
         let read = UNNotificationAction(identifier: "read", title: "Mark as Read")
         let delete = UNNotificationAction(identifier: "delete", title: "Delete", options: [.destructive])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "text", actions: [reply, read, delete], intentIdentifiers: []), Calls.category])
+        // Texts with a verification code get their own category: notification buttons are fixed per category.
+        let copy = UNNotificationAction(identifier: "copy", title: "Copy Code")
+        center.setNotificationCategories([UNNotificationCategory(identifier: "text", actions: [reply, read, delete], intentIdentifiers: []),
+                                          UNNotificationCategory(identifier: "text-code", actions: [copy, reply, read], intentIdentifiers: []), Calls.category])
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
@@ -284,9 +289,10 @@ final class Texts: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
         if t.name != nil { content.subtitle = t.address }
         content.body = t.body
         content.sound = .default
-        content.categoryIdentifier = "text"
+        let code = t.body.codes.first
+        content.categoryIdentifier = code == nil ? "text" : "text-code"
         content.threadIdentifier = String(t.thread)
-        content.userInfo = ["id": t.id, "thread": t.thread]
+        content.userInfo = ["id": t.id, "thread": t.thread, "code": code ?? ""]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "text-\(t.id)", content: content, trigger: nil))
     }
 
@@ -313,6 +319,11 @@ final class Texts: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
                     markRead(c)
                 }
             case "read": if let c { markRead(c) }
+            case "copy":
+                if let code = info["code"] as? String, !code.isEmpty {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code, forType: .string)
+                }
             case "delete": delete([id])
             default:
                 selection = thread.map { [$0] } ?? []

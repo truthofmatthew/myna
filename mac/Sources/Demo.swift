@@ -5,7 +5,7 @@ import Foundation
 enum Demo {
     static let on = CommandLine.arguments.contains("-demo")
 
-    /// What to show for the screenshot: `-demo messages|loading|ads|blocked|settings|about|pair`.
+    /// What to show for the screenshot: `-demo messages|codes|loading|ads|blocked|settings|about|pair`.
     static var scene: String {
         let a = CommandLine.arguments
         return a.firstIndex(of: "-demo").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } ?? "messages"
@@ -44,6 +44,7 @@ enum Demo {
             m(3, mom, "Mom", 1440, "Did you eat?"),
             m(3, mom, "Mom", 1435, "Yes mom 😄", mine: true),
             m(4, bank, nil, 95, "BlueBank: $42.80 card payment at Corner Café. Balance $1,204.17."),
+            m(4, bank, nil, 3, "BlueBank: your login code is 482910. Backup PIN: 7731. Never share it.", read: false),
             m(5, shop, nil, 120, "MegaMart: 50% OFF everything this weekend only! Shop now: megamart.example/sale"),
             m(6, deli, nil, 240, "🍕 تخفیف ۳۰٪ پیتزا فقط امشب! کد: PIZZA30"),
             m(7, "+15550123", nil, 2000, "Your parcel is out for delivery and will arrive today between 2 and 5 pm."),

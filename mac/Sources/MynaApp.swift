@@ -61,7 +61,7 @@ private struct MenuIcon: View {
             .onAppear {
                 MessagesWindow.open = { openWindow(id: "messages") }
                 if Demo.on {
-                    Texts.shared.selection = [1]
+                    Texts.shared.selection = [Demo.scene == "codes" ? 4 : 1]
                     openWindow(id: ["about": "about", "pair": "pair", "settings": "settings"][Demo.scene] ?? "messages")
                     NSApp.activate()
                 }

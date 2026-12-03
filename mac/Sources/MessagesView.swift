@@ -219,8 +219,19 @@ private struct ConversationView: View {
     @ObservedObject var texts: Texts
     let conversation: Conversation?
     @State private var to = ""
-    @State private var draft = ""
+    @State private var draft: String
+    /// The oldest unread text when the conversation opened; the "New messages" line goes above it.
+    @State private var firstUnread: Int64?
+    @State private var atBottom = true
     @FocusState private var typing: Bool
+
+    init(texts: Texts, conversation: Conversation?) {
+        self.texts = texts
+        self.conversation = conversation
+        // Each conversation keeps its own unsent text, like the phone app's drafts.
+        _draft = State(initialValue: texts.drafts[conversation?.id ?? MessagesView.newMessage] ?? "")
+        _firstUnread = State(initialValue: conversation?.messages.first { !$0.mine && !$0.read }?.id)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -244,8 +255,18 @@ private struct ConversationView: View {
                                     .padding(.top, i == 0 ? 0 : 12)
                                     .padding(.bottom, 4)
                             }
+                            if m.id == firstUnread {
+                                HStack {
+                                    VStack { Divider().overlay(Color.accentColor) }
+                                    Text("New messages").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                    VStack { Divider().overlay(Color.accentColor) }
+                                }
+                                .padding(.vertical, 6)
+                            }
                             Bubble(message: m)
                                 .id(m.id)
+                                .onAppear { if m.id == messages.last?.id { atBottom = true } }
+                                .onDisappear { if m.id == messages.last?.id { atBottom = false } }
                                 .contextMenu {
                                     Button("Copy") { copy(m.body) }
                                     ForEach(m.body.codes, id: \.self) { code in
@@ -260,6 +281,17 @@ private struct ConversationView: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: conversation?.last.id) { _, id in if let id { withAnimation { scroll.scrollTo(id, anchor: .bottom) } } }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom, let last = conversation?.last.id {
+                        Button { withAnimation { scroll.scrollTo(last, anchor: .bottom) } } label: { Image(systemName: "arrow.down").font(.body.weight(.semibold)) }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.circle)
+                            .controlSize(.large)
+                            .padding(16)
+                            .help("Latest messages")
+                            .accessibilityLabel("Latest messages")
+                    }
+                }
             }
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
@@ -290,6 +322,7 @@ private struct ConversationView: View {
         .navigationTitle(conversation?.title ?? "New Message")
         .navigationSubtitle(conversation.flatMap { $0.title == $0.address ? nil : $0.address } ?? "")
         .onAppear { typing = true }
+        .onChange(of: draft) { _, text in texts.drafts[conversation?.id ?? MessagesView.newMessage] = text.isEmpty ? nil : text }
     }
 
     private var address: String { conversation?.address ?? to.trimmingCharacters(in: .whitespaces) }
@@ -312,19 +345,45 @@ private struct Bubble: View {
     var body: some View {
         HStack {
             if message.mine { Spacer(minLength: 80) }
-            Text(message.body)
-                .textSelection(.enabled)
-                // Leading follows the layout direction set below, so a Persian text starts at the right.
-                .multilineTextAlignment(.leading)
-                .environment(\.layoutDirection, message.body.isRightToLeft ? .rightToLeft : .leftToRight)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(message.failed ? Color.red.opacity(0.7) : message.mine ? Color.accentColor : Color.secondary.opacity(0.2),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(message.mine ? .white : .primary)
-                .help(message.failed ? "Not sent" : message.date.formatted(date: .abbreviated, time: .shortened))
+            VStack(alignment: message.mine ? .trailing : .leading, spacing: 4) {
+                Text(message.body.linked)
+                    .textSelection(.enabled)
+                    // Leading follows the layout direction set below, so a Persian text starts at the right.
+                    .multilineTextAlignment(.leading)
+                    .environment(\.layoutDirection, message.body.isRightToLeft ? .rightToLeft : .leftToRight)
+                    .tint(message.mine ? .white : .accentColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(message.failed ? Color.red.opacity(0.7) : message.mine ? Color.accentColor : Color.secondary.opacity(0.2),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .foregroundStyle(message.mine ? .white : .primary)
+                    .help(message.failed ? "Not sent" : message.date.formatted(date: .abbreviated, time: .shortened))
+                if !message.mine { CodeButton(codes: message.body.codes) }
+            }
             if !message.mine { Spacer(minLength: 80) }
         }
+    }
+}
+
+/// "Copy Code 482910" under a verification text, like the phone app; a text with several codes gets a menu.
+private struct CodeButton: View {
+    let codes: [String]
+
+    var body: some View {
+        if codes.count == 1 {
+            Button { copy(codes[0]) } label: { Label("Copy Code \(codes[0])", systemImage: "doc.on.doc") }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+        } else if codes.count > 1 {
+            Menu {
+                ForEach(codes, id: \.self) { code in Button("Copy \(code)") { copy(code) } }
+            } label: { Label("Copy Code · \(codes.count)", systemImage: "doc.on.doc") }
+                .menuStyle(.borderedButton).buttonBorderShape(.capsule).controlSize(.small).fixedSize()
+        }
+    }
+
+    private func copy(_ code: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
     }
 }
 
@@ -337,6 +396,18 @@ extension String {
 }
 
 extension String {
+    /// The text with web links clickable, as an attributed string for Text.
+    var linked: AttributedString {
+        var out = AttributedString(self)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return out }
+        for m in detector.matches(in: self, range: NSRange(startIndex..., in: self)) {
+            guard let url = m.url, let r = Range(m.range, in: self), let ar = Range(r, in: out) else { continue }
+            out[ar].link = url
+            out[ar].underlineStyle = .single
+        }
+        return out
+    }
+
     /// One-time codes in a text, by the same rules as the phone app (android/…/sms/Codes.kt): 4-12 digits right next to
     /// a word like code, OTP, PIN, کد or رمز (same line, up to 40 characters before or 20 after); never national IDs, postal codes, mobile numbers or amounts in rials.
     var codes: [String] {

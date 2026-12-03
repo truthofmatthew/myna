@@ -20,7 +20,8 @@ It's a menu-bar app for the Mac and an app for the phone, talking over your Wi-F
 - **Settings** (Myna menu › **Settings…**): how many texts to load, which AI Find Ads uses with its key and model, speakerphone for calls, and Open at Login. API keys go in the Keychain.
 - **Calls.** An incoming call shows on the Mac with **Answer** and **Decline**; hang up from the menu; call anyone from a conversation's phone button. For calls you answer or place from the Mac, the phone switches to its loudspeaker, so it can stay on the desk (after a one-time `adb` step; see For developers).
 - **Camera and mic in Google Meet.** The Chrome (or Edge) extension adds **Myna Front Camera**, **Myna Back Camera** and **Myna Mic** to Meet's device list. The picture turns upright as you rotate the phone.
-- **One-time codes.** Right-click a text with a verification code and choose **Copy Code**.
+- **One-time codes.** A text with a verification code gets a **Copy Code** button, and so does its notification; a text with two codes lets you pick one.
+- **Easier reading.** A "New messages" line shows where you stopped, a button jumps back to the newest text, links are clickable, and each conversation keeps its unsent draft.
 - **Pairing** ends on "Paired with" your phone, so you know it worked.
 
 ### On the phone
