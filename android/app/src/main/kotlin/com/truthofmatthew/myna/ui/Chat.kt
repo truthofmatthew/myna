@@ -362,14 +362,7 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
                     }
                     if (m.body.isNotEmpty()) Text(linkify(m.body, highlight, if (mine) ui.sentText else ui.link), Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                         color = textColor, fontSize = (16 * scale).sp, lineHeight = (21 * scale).sp)
-                    if (m.incoming && !selecting) com.truthofmatthew.myna.sms.Codes.find(m.body)?.let { code ->
-                        Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp).clip(CircleShape).background(ui.card)
-                            .clickable { com.truthofmatthew.myna.sms.Codes.copy(context, code) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Ic.Copy, null, Modifier.size(16.dp), tint = ui.text)
-                            Text(" Copy code $code", fontSize = 14.sp, color = ui.text)
-                        }
-                    }
+                    if (m.incoming && !selecting) CodeButton(m.body)
                 }
                 BubbleMenu(menu, m, starred, failed, { menu = false }) { action ->
                     menu = false
@@ -379,6 +372,30 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
             }
         }
         if (!mine) { Spacer(Modifier.width(6.dp)); Meta(m, starred, last, failed) }
+    }
+}
+
+/** "Copy code 482910"; with several codes in one text, "Copy code · 2" opens a menu of them. */
+@Composable
+private fun CodeButton(body: String) {
+    val context = LocalContext.current
+    val codes = remember(body) { com.truthofmatthew.myna.sms.Codes.all(body) }
+    if (codes.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+        Row(Modifier.clip(CircleShape).background(ui.card)
+            .clickable { if (codes.size == 1) com.truthofmatthew.myna.sms.Codes.copy(context, codes[0]) else open = true }
+            .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ic.Copy, null, Modifier.size(16.dp), tint = ui.text)
+            Text(if (codes.size == 1) " Copy code ${codes[0]}" else " Copy code · ${codes.size}", fontSize = 14.sp, color = ui.text)
+            if (codes.size > 1) Icon(Ic.Down, null, Modifier.size(18.dp), tint = ui.text)
+        }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = ui.card) {
+            codes.forEach { code ->
+                DropdownMenuItem({ Text("Copy $code", fontSize = 16.sp) }, { open = false; com.truthofmatthew.myna.sms.Codes.copy(context, code) },
+                    leadingIcon = { Icon(Ic.Copy, null, tint = ui.subtext) })
+            }
+        }
     }
 }
 

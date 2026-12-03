@@ -11,13 +11,22 @@ import android.widget.Toast
 object Codes {
     private val keyword = Regex("(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)", RegexOption.IGNORE_CASE)
     // A run of 4-8 digits that isn't part of a date, time, decimal or longer number. A sentence-ending period is fine.
-    private val digits = Regex("(?<![\\d/:,-])(?<!\\d\\.)\\d{4,8}(?![\\d/:,-])(?!\\.\\d)")
+    private val digits = Regex("(?<![\\d/:,*-])(?<!\\d\\.)\\d{4,8}(?![\\d/:,*-])(?!\\.\\d)")
+    private val money = Regex("^\\s*(ریال|ريال|تومان|rial|toman|irr)", RegexOption.IGNORE_CASE)
 
     /** The code in [body], or null when the text doesn't look like a code message. */
-    fun find(body: String): String? {
+    fun find(body: String): String? = all(body).firstOrNull()
+
+    /** Every distinct code in [body], in order; some texts carry two (a login code and a backup code, say). */
+    fun all(body: String): List<String> {
         val latin = body.map { c -> if (c in '۰'..'۹') '0' + (c - '۰') else if (c in '٠'..'٩') '0' + (c - '٠') else c }.joinToString("")
-        if (!keyword.containsMatchIn(latin)) return null
-        return digits.find(latin)?.value
+        // A code sits right next to its keyword ("کد تأیید: 353660", "482910 is your code"); other numbers in the
+        // same text are amounts, branch or account numbers.
+        return digits.findAll(latin).filter { m ->
+            val before = latin.substring(maxOf(0, m.range.first - 20), m.range.first)
+            val after = latin.substring(m.range.last + 1, minOf(latin.length, m.range.last + 21))
+            !money.containsMatchIn(after) && (keyword.containsMatchIn(before) || keyword.containsMatchIn(after.substringBefore('\n')))
+        }.map { it.value }.distinct().toList()
     }
 
     fun copy(context: Context, code: String) {
