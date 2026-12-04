@@ -63,7 +63,8 @@ import com.truthofmatthew.myna.sms.Phone
 import com.truthofmatthew.myna.sms.Sim
 
 /** A conversation with everything its row shows already resolved. */
-data class Item(val c: Conversation, val title: String, val photo: Uri?, val pinned: Boolean, val draft: String?, val categories: Set<Long>, val sub: Int)
+data class Item(val c: Conversation, val title: String, val photo: Uri?, val pinned: Boolean, val draft: String?, val categories: Set<Long>, val sub: Int,
+                val kind: Int = com.truthofmatthew.myna.sms.Kinds.OTHER)
 
 data class HomeData(
     val items: List<Item> = emptyList(),
@@ -89,7 +90,9 @@ fun HomeScreen(go: (Route) -> Unit) {
         val blocked = Block.numbers(this).map { it.filter(Char::isDigit).takeLast(9).ifEmpty { it } }.toSet()
         val items = Phone.conversations(this).filterNot { c -> c.addresses.size == 1 && c.addresses[0].filter(Char::isDigit).takeLast(9).ifEmpty { c.addresses[0] } in blocked }.map { c ->
             val contact = if (c.addresses.size == 1) Phone.contact(this, c.addresses[0]) else null
-            Item(c, Phone.title(this, c.addresses), contact?.photo, c.thread in pinned, drafts[c.thread], cats[c.thread].orEmpty(), -1)
+            val known = contact != null || (c.addresses.size > 1 && c.addresses.any { Phone.contact(this, it) != null })
+            Item(c, Phone.title(this, c.addresses), contact?.photo, c.thread in pinned, drafts[c.thread], cats[c.thread].orEmpty(), -1,
+                com.truthofmatthew.myna.sms.Kinds.of(c.addresses.joinToString(" "), known, c.snippet))
         }.sortedWith(compareBy<Item> { if (it.pinned) pinned.indexOf(it.c.thread) else Int.MAX_VALUE }.thenByDescending { it.c.date })
         HomeData(items, Local.categories(this), Phone.sims(this), Phone.isDefault(this), Phone.canRead(this), Local.flag(this, Local.CATEGORIES, false), true)
             .also { lastHome = it }
@@ -119,7 +122,17 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
 
     // Which SIM each conversation last used, read in the background and only while the SIM filter is on.
     val simOf = live(emptyMap<Long, Int>(), sim >= 0) { if (sim >= 0) simMap(this) else emptyMap() }
-    val shown = data.items.filter { (category < 0 || category in it.categories) && (!unreadOnly || it.c.unread > 0) }
+    // category: -1 All, -2 Contacts, -3 Banks, -4 Other (built in), or one of your own categories' ids.
+    val shown = data.items.filter {
+        val inCategory = when (category) {
+            -1L -> true
+            -2L -> it.kind == com.truthofmatthew.myna.sms.Kinds.CONTACT
+            -3L -> it.kind == com.truthofmatthew.myna.sms.Kinds.BANK
+            -4L -> it.kind == com.truthofmatthew.myna.sms.Kinds.OTHER
+            else -> category in it.categories
+        }
+        inCategory && (!unreadOnly || it.c.unread > 0)
+    }
         .let { list -> if (sim < 0) list else list.filter { item -> simOf[item.c.thread] == sim } }
     fun exit() { setSelecting(false); selected = emptySet() }
     androidx.activity.compose.BackHandler(selecting) { exit() }
@@ -158,9 +171,11 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
                     return@LargeTitleList
                 }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    if (collapsed && !data.categoriesOn) Text("Messages", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = ui.text, modifier = Modifier.padding(start = 8.dp))
-                    else {
-                        Chip("All", category < 0) { category = -1 }
+                    run {
+                        Chip("All", category == -1L) { category = -1 }
+                        Chip("Contacts", category == -2L) { category = -2 }
+                        Chip("Banks", category == -3L) { category = -3 }
+                        Chip("Other", category == -4L) { category = -4 }
                         if (data.categoriesOn) {
                             data.categories.forEach { c -> Chip(c.name, category == c.id) { category = c.id } }
                             IconButton({ addCategory = true }) { Icon(Ic.Add, "Add category", tint = ui.text) }

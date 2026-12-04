@@ -202,31 +202,72 @@ fun StarredScreen(go: (Route) -> Unit, back: () -> Unit) {
 // Trash.
 
 @Composable
-fun TrashScreen(back: () -> Unit) {
+fun TrashScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
-    val items = live(emptyList<Trash.Item>()) { Trash.items(this) }
+    // One row per contact, like the conversation list: newest deletion first.
+    val groups = live(emptyList<Pair<String, List<Trash.Item>>>()) {
+        Trash.items(this).groupBy { trashKey(it.address) }.values.map { it.first().address to it.sortedByDescending { t -> t.date } }
+            .sortedByDescending { it.second.first().date }
+    }
+    val count = groups.sumOf { it.second.size }
     var confirm by remember { mutableStateOf(false) }
-    Page("Trash", back, actions = { if (items.isNotEmpty()) TextButton({ confirm = true }) { Text("Empty", color = ui.text) } }) {
-        item { Hint("Deleted messages stay here for 30 days. Tap one to restore it to its conversation.") }
-        if (items.isEmpty()) item { Empty("No messages in Trash") }
-        items(items, key = { it.row }) { t ->
+    Page("Trash", back, actions = { if (count > 0) TextButton({ confirm = true }) { Text("Empty", color = ui.text) } }) {
+        item { Hint("Deleted messages stay here for 30 days. Tap a contact to see and restore its messages.") }
+        if (groups.isEmpty()) item { Empty("No messages in Trash") }
+        itemsIndexed(groups, key = { _, g -> "trash-" + trashKey(g.first) }) { i, (address, list) ->
+            Column(Modifier.cardItem(first = i == 0, last = i == groups.lastIndex)) {
+                if (i > 0) Divider()
+                val newest = list.first()
+                ListRow(Phone.title(context, address.split(',')),
+                    "${list.size} message${if (list.size == 1) "" else "s"} · ${shortTime(context, newest.date)} · " + newest.body.ifEmpty { "Attachment" }.replace('\n', ' ').take(60),
+                    trailing = {
+                        IconButton({ restoreAll(context, list) }) { Icon(Ic.Restore, "Restore all", tint = ui.subtext) }
+                    }) { go(Route.TrashOf(address)) }
+            }
+        }
+    }
+    if (confirm) Confirm("Empty Trash?", "All $count messages will be deleted permanently. This can't be undone.", "Delete", { confirm = false }) {
+        confirm = false; Thread { Trash.empty(context) }.start()
+    }
+}
+
+/** One contact's deleted messages, each restorable on its own. */
+@Composable
+fun TrashOfScreen(address: String, back: () -> Unit) {
+    val context = LocalContext.current
+    val list = live(emptyList<Trash.Item>(), address) { Trash.items(this).filter { trashKey(it.address) == trashKey(address) }.sortedByDescending { it.date } }
+    var confirm by remember { mutableStateOf(false) }
+    Page(Phone.title(context, address.split(',')), back, actions = {
+        if (list.isNotEmpty()) {
+            TextButton({ restoreAll(context, list); back() }) { Text("Restore all", color = ui.text) }
+            TextButton({ confirm = true }) { Text("Delete", color = ui.text) }
+        }
+    }) {
+        if (list.isEmpty()) item { Empty("No messages in Trash") }
+        itemsIndexed(list, key = { _, t -> t.row }) { i, t ->
             var menu by remember { mutableStateOf(false) }
-            Box {
-                ListRow(Phone.name(context, t.address.substringBefore(',')), t.body.ifEmpty { "${t.files.size} attachment(s)" }.take(140) + "\nDeleted message from " + shortTime(context, t.date)) { menu = true }
-                DropdownMenu(menu, { menu = false }, containerColor = ui.card) {
-                    DropdownMenuItem({ Text("Restore") }, {
-                        menu = false
-                        if (!Phone.isDefault(context)) Toast.makeText(context, "Make Myna your default messaging app to restore", Toast.LENGTH_LONG).show()
-                        else Thread { Trash.restore(context, t); Local.changed() }.start()
-                    })
-                    DropdownMenuItem({ Text("Delete permanently") }, { menu = false; Trash.forget(context, t) })
+            Column(Modifier.cardItem(first = i == 0, last = i == list.lastIndex)) {
+                if (i > 0) Divider()
+                Box {
+                    ListRow(t.body.ifEmpty { "${t.files.size} attachment(s)" }.take(200), (if (t.box == 1) "Received " else "Sent ") + shortTime(context, t.date)) { menu = true }
+                    DropdownMenu(menu, { menu = false }, containerColor = ui.card) {
+                        DropdownMenuItem({ Text("Restore") }, { menu = false; restoreAll(context, listOf(t)) })
+                        DropdownMenuItem({ Text("Delete permanently") }, { menu = false; Trash.forget(context, t) })
+                    }
                 }
             }
         }
     }
-    if (confirm) Confirm("Empty Trash?", "All ${items.size} messages will be deleted permanently. This can't be undone.", "Delete", { confirm = false }) {
-        confirm = false; Thread { Trash.empty(context) }.start()
+    if (confirm) Confirm("Delete ${list.size} message${if (list.size == 1) "" else "s"}?", "They'll be gone for good. This can't be undone.", "Delete", { confirm = false }) {
+        confirm = false; val l = list; Thread { l.forEach { Trash.forget(context, it) } }.start(); back()
     }
+}
+
+private fun trashKey(address: String) = address.split(',').joinToString(",") { it.filter(Char::isDigit).takeLast(9).ifEmpty { it } }
+
+private fun restoreAll(context: android.content.Context, list: List<Trash.Item>) {
+    if (!Phone.isDefault(context)) Toast.makeText(context, "Make Myna your default messaging app to restore", Toast.LENGTH_LONG).show()
+    else Thread { list.forEach { Trash.restore(context, it) }; Local.changed() }.start()
 }
 
 // Block numbers and spam.

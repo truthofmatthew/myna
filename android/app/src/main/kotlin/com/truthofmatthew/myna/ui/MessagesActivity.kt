@@ -41,6 +41,7 @@ sealed interface Route {
     data object Search : Route
     data object Starred : Route
     data object Trash : Route
+    data class TrashOf(val address: String) : Route
     data object Blocked : Route
     data object Scheduled : Route
     data object Categories : Route
@@ -95,7 +96,8 @@ class MessagesActivity : ComponentActivity() {
             is Route.New -> NewScreen(route, go = { stack.removeAt(stack.lastIndex); stack.add(it) }, back)
             Route.Search -> SearchScreen(go, back)
             Route.Starred -> StarredScreen(go, back)
-            Route.Trash -> TrashScreen(back)
+            Route.Trash -> TrashScreen(go, back)
+            is Route.TrashOf -> TrashOfScreen(route.address, back)
             Route.Blocked -> BlockedScreen(go, back)
             Route.Scheduled -> ScheduledScreen(go, back)
             Route.Categories -> CategoriesScreen(back)

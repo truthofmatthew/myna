@@ -9,6 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,7 +149,7 @@ fun LargeTitleList(title: String, subtitle: String? = null, bar: @Composable Row
     val state = rememberLazyListState()
     val collapsed by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     val header = (LocalConfiguration.current.screenHeightDp * 0.33f).dp
-    Column(modifier.fillMaxSize().background(ui.background)) {
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize().background(ui.background)) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             item(key = "header") {
                 Column(Modifier.fillMaxWidth().height(header).windowInsetsPadding(WindowInsets.statusBars), verticalArrangement = Arrangement.Center,
@@ -158,6 +165,35 @@ fun LargeTitleList(title: String, subtitle: String? = null, bar: @Composable Row
             content()
             item { Spacer(Modifier.height(120.dp)) }
         }
+        FastScroller(state, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+/**
+ * A scrollbar for long lists: shows while scrolling, fades shortly after, and can be dragged to jump through
+ * a thousand conversations. It takes touches only while it's visible, so it never blocks taps near the edge.
+ */
+@Composable
+fun FastScroller(state: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var dragging by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var visible by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state.isScrollInProgress, dragging) {
+        if (state.isScrollInProgress || dragging) visible = true else { kotlinx.coroutines.delay(1200); visible = false }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, label = "scrollbar")
+    val total = state.layoutInfo.totalItemsCount
+    val shownCount = state.layoutInfo.visibleItemsInfo.size
+    if (total <= shownCount + 2 || alpha == 0f) return
+    val fraction = (state.firstVisibleItemIndex.toFloat() / (total - shownCount).coerceAtLeast(1)).coerceIn(0f, 1f)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxHeight().width(28.dp)
+        .then(if (visible) Modifier.pointerInput(total) {
+            fun jump(y: Float) { val f = (y / size.height).coerceIn(0f, 1f); scope.launch { state.scrollToItem((f * (total - 1)).toInt()) } }
+            detectVerticalDragGestures(onDragStart = { dragging = true; jump(it.y) }, onDragEnd = { dragging = false }, onDragCancel = { dragging = false }) { change, _ -> jump(change.position.y) }
+        } else Modifier)) {
+        val thumb = 56.dp
+        Box(Modifier.align(Alignment.TopEnd).padding(end = 4.dp).offset(y = (maxHeight - thumb) * fraction)
+            .size(width = if (dragging) 8.dp else 5.dp, height = thumb).clip(CircleShape).background(ui.subtext.copy(alpha = 0.7f * alpha)))
     }
 }
 
