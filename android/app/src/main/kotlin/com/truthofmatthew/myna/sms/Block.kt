@@ -61,7 +61,8 @@ object Block {
 
 /** Deleted messages, kept 30 days when the Trash setting is on. Attachments are copied to app storage. */
 object Trash {
-    data class Item(val row: Long, val address: String, val body: String, val date: Long, val mms: Boolean, val box: Int, val sub: Int, val files: List<Pair<String, String>>)
+    data class Item(val row: Long, val address: String, val body: String, val date: Long, val mms: Boolean, val box: Int, val sub: Int, val files: List<Pair<String, String>>,
+                    val read: Boolean = true)
 
     private fun dir(context: Context) = File(context.filesDir, "trash").apply { mkdirs() }
 
@@ -73,14 +74,14 @@ object Trash {
             files.put(JSONObject().put("type", p.type).put("path", f.name))
         }
         Local.addTrash(context, JSONObject().put("address", m.address).put("body", m.body).put("date", m.date).put("mms", m.mms)
-            .put("box", m.box).put("sub", m.sub).put("subject", m.subject).put("files", files).toString())
+            .put("box", m.box).put("sub", m.sub).put("read", m.read).put("subject", m.subject).put("files", files).toString())
     }
 
     fun items(context: Context): List<Item> = Local.trashRows(context).map { (row, json) ->
         val o = JSONObject(json)
         val files = o.optJSONArray("files") ?: JSONArray()
         Item(row, o.optString("address"), o.optString("body"), o.optLong("date"), o.optBoolean("mms"), o.optInt("box", 1), o.optInt("sub", -1),
-            (0 until files.length()).map { files.getJSONObject(it).let { f -> f.getString("type") to File(dir(context), f.getString("path")).path } })
+            (0 until files.length()).map { files.getJSONObject(it).let { f -> f.getString("type") to File(dir(context), f.getString("path")).path } }, o.optBoolean("read", true))
     }
 
     fun restore(context: Context, item: Item) {
@@ -93,10 +94,18 @@ object Trash {
                 null, parts, item.date, true, item.sub)
         } else {
             context.contentResolver.insert(Telephony.Sms.CONTENT_URI, ContentValues().apply {
-                put("address", item.address); put("body", item.body); put("date", item.date); put("type", item.box); put("read", 1); put("seen", 1); put("sub_id", item.sub)
+                put("address", item.address); put("body", item.body); put("date", item.date); put("type", item.box); put("read", if (item.read) 1 else 0); put("seen", 1); put("sub_id", item.sub)
             })
         }
         forget(context, item)
+    }
+
+    /** Runs [delete] and returns an undo that puts back exactly what it moved to Trash. Call off the main thread. */
+    fun undoable(context: Context, delete: () -> Unit): () -> Unit {
+        val before = Local.trashRows(context).map { it.first }.toSet()
+        delete()
+        val added = items(context).filter { it.row !in before }
+        return { added.forEach { restore(context, it) }; Local.changed() }
     }
 
     fun forget(context: Context, item: Item) {

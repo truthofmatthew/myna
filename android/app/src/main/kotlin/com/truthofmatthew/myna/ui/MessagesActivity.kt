@@ -1,5 +1,6 @@
 package com.truthofmatthew.myna.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
@@ -78,9 +79,12 @@ class MessagesActivity : ComponentActivity() {
                 BackHandler(stack.size > 1) { stack.removeAt(stack.lastIndex) }
                 // Each screen keeps its scroll position and state while it's in the back stack.
                 val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                AnimatedContent(top, transitionSpec = {
-                    (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
-                }, label = "screen") { route -> saved.SaveableStateProvider(route.toString()) { Screen(route) } }
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    AnimatedContent(top, transitionSpec = {
+                        (slideInHorizontally { it / 6 } + fadeIn()) togetherWith fadeOut()
+                    }, label = "screen") { route -> saved.SaveableStateProvider(route.toString()) { Screen(route) } }
+                    UndoBar(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                }
             }
         }
         if (missing().isNotEmpty()) askPermissions()

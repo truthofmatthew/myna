@@ -33,7 +33,7 @@ object Files {
         val uri = copy(context, part) ?: return
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, part.type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }.onFailure { Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show() }
+        }.onFailure { Undo.show("No app can open this file") }
     }
 
     fun share(context: Context, text: String, parts: List<Part>) {
@@ -62,7 +62,7 @@ object Files {
             })!!
             context.contentResolver.openInputStream(part.uri)!!.use { i -> context.contentResolver.openOutputStream(row)!!.use { i.copyTo(it) } }
         }.isSuccess
-        Toast.makeText(context, if (ok) "Saved to $folder/Messages" else "Couldn't save", Toast.LENGTH_SHORT).show()
+        Undo.show(if (ok) "Saved to $folder/Messages" else "Couldn't save")
     }
 
     fun cameraTarget(context: Context): Uri = uri(context, File(dir(context, "camera"), "photo_${System.currentTimeMillis()}.jpg"))

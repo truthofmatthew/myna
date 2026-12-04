@@ -122,6 +122,9 @@ data class ChatData(
     val blocked: Boolean = false,
     val known: Boolean = true,
     val isDefault: Boolean = true,
+    val categories: List<com.truthofmatthew.myna.sms.Category> = emptyList(),
+    val category: Long? = null,
+    val filed: Boolean = false,
     val loaded: Boolean = false,
 )
 
@@ -135,10 +138,15 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     val data = live(ChatData(), thread, limit) {
         val addresses = route.addresses.ifEmpty { Phone.addressesOf(this, thread) }
         val all = Phone.messages(this, thread, limit, addresses)
+        val known = addresses.size != 1 || Phone.contact(this, addresses[0]) != null
+        val cats = Local.categories(this)
+        val manual = Local.senderCategories(this)[com.truthofmatthew.myna.sms.Kinds.key(addresses)]
+        val category = com.truthofmatthew.myna.sms.Kinds.resolve(cats, manual, addresses.any { Phone.contact(this, it) != null },
+            addresses.joinToString(" "), all.maxByOrNull { it.date }?.body.orEmpty())
         ChatData(addresses, all, Local.scheduled(this).filter { s -> s.addresses.toSet() == addresses.toSet() }, Local.starred(this), Phone.sims(this),
             addresses.associateWith { Phone.name(this, it) }, addresses.singleOrNull()?.let { Phone.contact(this, it)?.photo },
             thread in Local.pinned(this), addresses.size == 1 && Block.isBlocked(this, addresses[0]),
-            addresses.size != 1 || Phone.contact(this, addresses[0]) != null, Phone.isDefault(this), true)
+            known, Phone.isDefault(this), cats, category, manual != null, true)
     }
     val addresses = route.addresses.ifEmpty { data.addresses }
     val title = addresses.joinToString(", ") { data.names[it] ?: it }
@@ -210,13 +218,19 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                 }
                 else -> {
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable {
-                        if (addresses.size == 1) openContact(context, addresses[0]) else Toast.makeText(context, title, Toast.LENGTH_LONG).show()
+                        if (addresses.size == 1) openContact(context, addresses[0]) else Undo.show(title)
                     }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(title, data.photo, 36.dp, group = addresses.size > 1)
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ui.text)
-                            if (addresses.size == 1 && data.names[addresses[0]] != addresses[0]) Text(addresses[0], fontSize = 13.sp, color = ui.subtext)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (addresses.size == 1 && data.names[addresses[0]] != addresses[0])
+                                    Text(addresses[0], Modifier.weight(1f, fill = false).padding(end = 6.dp), fontSize = 13.sp, color = ui.subtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (data.loaded) Text((data.categories.firstOrNull { it.id == data.category }?.name ?: "No category") + " ▾",
+                                    Modifier.clip(CircleShape).background(ui.chip).clickable { pickCategory = true }.padding(horizontal = 8.dp, vertical = 1.dp),
+                                    fontSize = 12.sp, color = ui.subtext, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                     if (addresses.size == 1) IconButton({ context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${addresses[0]}"))) }) { Icon(Ic.Call, "Call", tint = ui.text) }
@@ -228,7 +242,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                             item("Delete messages", Ic.Delete) { selecting = true }
                             item("Search messages", Ic.Search) { searching = true }
                             item(if (data.pinned) "Unpin conversation" else "Pin conversation", Ic.Pin) { Local.pin(context, listOf(thread), !data.pinned) }
-                            if (Local.flag(context, Local.CATEGORIES, false)) item("Category", Ic.Label) { pickCategory = true }
+                            item("Move to category", Ic.Label) { pickCategory = true }
                             item("Notification sound", Ic.Bell) { Notify.soundSettings(context) }
                             if (addresses.size == 1 && !data.known) item("Add to contacts", Ic.Person) { addContact(context, addresses[0]) }
                             if (addresses.size == 1) item(if (data.blocked) "Unblock number" else "Block number", Ic.Block) {
@@ -236,7 +250,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                                 val blocking = !data.blocked
                                 Thread {
                                     val phoneWide = Block.block(context, number, blocking)
-                                    android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(context, blockedMessage(blocking, 1, phoneWide), Toast.LENGTH_LONG).show() }
+                                    Undo.show(blockedMessage(blocking, 1, phoneWide)) { Block.block(context, number, !blocking); Local.changed() }
                                 }.start()
                                 if (blocking) back()
                             }
@@ -286,7 +300,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                                         "share" -> Files.share(context, m.body, m.parts)
                                         "star" -> Local.star(context, m, m.key !in data.starred)
                                         "details" -> details = m
-                                        "delete" -> confirmDelete = listOf(m)
+                                        "delete" -> if (data.isDefault && Local.trashOn(context)) deleteWithUndo(context, "1 message") { Phone.deleteMessage(context, m) } else confirmDelete = listOf(m)
                                         "retry" -> { Thread { Phone.deleteMessage(context, m); Send.message(context, addresses, m.body, m.sub) }.start() }
                                         "download" -> Thread { Mms.download(context, m) }.start()
                                         "save" -> m.parts.forEach { Files.save(context, it) }
@@ -306,7 +320,13 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
         }
 
         if (selecting) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            BottomActions(listOf(Triple("Delete", Ic.Delete) { confirmDelete = data.messages.filter { it.key in selected } }))
+            BottomActions(listOf(Triple("Delete", Ic.Delete) {
+                val victims = data.messages.filter { it.key in selected }
+                if (data.isDefault && Local.trashOn(context)) {
+                    deleteWithUndo(context, "${victims.size} message${if (victims.size == 1) "" else "s"}") { victims.forEach { Phone.deleteMessage(context, it) } }
+                    selecting = false; selected = emptySet()
+                } else confirmDelete = victims
+            }))
         } else {
             // Text and files from a link or share fill the editor once; when the chat is shown again it starts from the draft.
             val first = remember(route) { usedPrefill.add(route) }
@@ -329,10 +349,14 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
         AlertDialog(onDismissRequest = { selectText = null }, containerColor = ui.card, title = { Text("Select text", fontSize = 18.sp) },
             text = { SelectionContainer { Text(text, fontSize = 17.sp) } }, confirmButton = { TextButton({ selectText = null }) { Text("Done") } })
     }
-    if (pickCategory) {
-        val cats = live(emptyList<com.truthofmatthew.myna.sms.Category>()) { Local.categories(this) }
-        val mine = live(emptySet<Long>()) { Local.threadCategories(this)[thread].orEmpty() }
-        CategoryPicker(cats, mine, { pickCategory = false }) { Local.setCategories(context, listOf(thread), it); pickCategory = false }
+    if (pickCategory) CategorySheet(data.categories, data.category, data.filed, { pickCategory = false }) { to ->
+        pickCategory = false
+        val sender = com.truthofmatthew.myna.sms.Kinds.key(addresses)
+        val before = Local.senderCategories(context)[sender]
+        Local.assign(context, listOf(sender), to)
+        Undo.show(if (to == null) "Myna will sort this again" else "Moved to ${Local.categories(context).firstOrNull { it.id == to }?.name.orEmpty()}") {
+            Local.assign(context, listOf(sender), before)
+        }
     }
 }
 
@@ -573,13 +597,13 @@ fun Composer(thread: Long, addresses: List<String>, data: ChatData, initialText:
         val body = text.trim()
         if (body.isEmpty() && attachments.isEmpty()) return
         if (smsOnly && attachments.isNotEmpty()) {
-            Toast.makeText(context, "SMS only is on, so attachments can't be sent. Remove them or turn it off in More settings.", Toast.LENGTH_LONG).show()
+            Undo.show("SMS only is on, so attachments can't be sent. Remove them or turn it off in More settings.")
             return
         }
         val time = at
         if (time != null) {
             Schedule.add(context, Scheduled(0, addresses, body, time, sub, attachments.map { Files.keep(context, it).toString() }))
-            Toast.makeText(context, "Scheduled", Toast.LENGTH_SHORT).show()
+            Undo.show("Scheduled")
         } else Send.message(context, addresses, body, sub, attachments.toList(), subject.takeIf { subjectOn })
         text = ""; subject = ""; attachments.clear(); at = null; panel = false
         Local.saveDraft(context, thread, "")
@@ -695,7 +719,7 @@ fun Composer(thread: Long, addresses: List<String>, data: ChatData, initialText:
                     val local = Calendar.getInstance().apply {
                         set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH), state.hour, state.minute, 0)
                     }.timeInMillis
-                    if (local <= System.currentTimeMillis()) Toast.makeText(context, "Pick a time in the future", Toast.LENGTH_SHORT).show()
+                    if (local <= System.currentTimeMillis()) Undo.show("Pick a time in the future")
                     else { at = local; pickTime = null; panel = false }
                 }) { Text("Done") }
             },

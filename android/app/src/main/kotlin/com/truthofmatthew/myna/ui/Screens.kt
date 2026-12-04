@@ -1,5 +1,11 @@
 package com.truthofmatthew.myna.ui
 
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.height
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -151,7 +157,7 @@ fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
     val focus = remember { FocusRequester() }
     val conversations = live(emptyList<Item>(), settled) {
         val query = settled
-        if (query.isBlank()) emptyList() else Phone.conversations(this).map { c -> Item(c, Phone.title(this, c.addresses), null, false, null, emptySet(), -1) }
+        if (query.isBlank()) emptyList() else Phone.conversations(this).map { c -> Item(c, Phone.title(this, c.addresses), null, false, null, -1) }
             .filter { it.title.contains(query, true) || it.c.addresses.any { a -> a.contains(query) } }
     }
     val messages = live(emptyList<Message>(), settled) { if (settled.length < 2) emptyList() else Phone.search(this, settled) }
@@ -194,7 +200,8 @@ fun StarredScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val messages = live(emptyList<Message>()) { Local.starred(this).mapNotNull { Phone.message(this, it) }.sortedByDescending { it.date } }
     Page("Starred messages", back) {
-        if (messages.isEmpty()) item { Empty("No starred messages\nTouch and hold a message, then tap Star message.") }
+        item { Hint("To star a message, touch and hold it, then tap Star message.") }
+        if (messages.isEmpty()) item { Empty("No starred messages") }
         items(messages, key = { it.key }) { m -> MessageRow(m, null, onLong = { Local.star(context, m, false) }) { go(Route.Chat(m.thread, emptyList(), focus = m.key)) } }
     }
 }
@@ -212,7 +219,8 @@ fun TrashScreen(go: (Route) -> Unit, back: () -> Unit) {
     val count = groups.sumOf { it.second.size }
     var confirm by remember { mutableStateOf(false) }
     Page("Trash", back, actions = { if (count > 0) TextButton({ confirm = true }) { Text("Empty", color = ui.text) } }) {
-        item { Hint("Deleted messages stay here for 30 days. Tap a contact to see and restore its messages.") }
+        item { Hint(if (Local.trashOn(context)) "Deleted messages stay here for 30 days. Tap a contact to see and restore its messages."
+            else "Trash is off, so deleted messages are gone at once. Turn it on in Messages settings.") }
         if (groups.isEmpty()) item { Empty("No messages in Trash") }
         itemsIndexed(groups, key = { _, g -> "trash-" + trashKey(g.first) }) { i, (address, list) ->
             Column(Modifier.cardItem(first = i == 0, last = i == groups.lastIndex)) {
@@ -266,7 +274,7 @@ fun TrashOfScreen(address: String, back: () -> Unit) {
 private fun trashKey(address: String) = address.split(',').joinToString(",") { it.filter(Char::isDigit).takeLast(9).ifEmpty { it } }
 
 private fun restoreAll(context: android.content.Context, list: List<Trash.Item>) {
-    if (!Phone.isDefault(context)) Toast.makeText(context, "Make Myna your default messaging app to restore", Toast.LENGTH_LONG).show()
+    if (!Phone.isDefault(context)) Undo.show("Make Myna your default messaging app to restore")
     else Thread { list.forEach { Trash.restore(context, it) }; Local.changed() }.start()
 }
 
@@ -389,24 +397,29 @@ fun ScheduledScreen(go: (Route) -> Unit, back: () -> Unit) {
 fun CategoriesScreen(back: () -> Unit) {
     val context = LocalContext.current
     val cats = live(emptyList<com.truthofmatthew.myna.sms.Category>()) { Local.categories(this) }
-    var edit by remember { mutableStateOf<com.truthofmatthew.myna.sms.Category?>(null) }
+    var renaming by remember { mutableStateOf<com.truthofmatthew.myna.sms.Category?>(null) }
     var add by remember { mutableStateOf(false) }
-    Page("Edit categories", back, actions = { IconButton({ add = true }) { Icon(Ic.Add, "Add category", tint = ui.text) } }) {
+    Page("Edit categories", back, actions = { IconButton({ add = true }) { Icon(Ic.Add, "New category", tint = ui.text) } }) {
         if (cats.isEmpty()) item { Empty("No categories") }
-        item {
-            CardGroup {
-                cats.forEachIndexed { i, c ->
-                    if (i > 0) Divider()
-                    ListRow(c.name, onClick = { edit = c }, trailing = {
-                        IconButton({ if (i > 0) Local.reorderCategories(context, cats.map { it.id }.toMutableList().apply { add(i - 1, removeAt(i)) }) }) { Icon(Ic.Up, "Move up", tint = ui.subtext) }
-                        IconButton({ Local.deleteCategory(context, c.id) }) { Icon(Ic.Delete, "Delete", tint = ui.subtext) }
-                    })
+        else item {
+            DragList(cats, { it.id }, { Local.reorderCategories(context, it.map { c -> c.id }) }) { c ->
+                Column(Modifier.weight(1f).clickable { renaming = c }.padding(vertical = 8.dp)) {
+                    Text(c.name, fontSize = 17.sp, color = if (c.hidden) ui.subtext else ui.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${conversations(lastHome.items.count { it.category == c.id })} · ${ruleShort(c.rule)}", fontSize = 13.sp, color = ui.subtext,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                }
+                IconButton({ Local.hideCategory(context, c.id, !c.hidden) }) {
+                    Icon(if (c.hidden) Ic.Hidden else Ic.Shown, if (c.hidden) "Show ${c.name}" else "Hide ${c.name}", tint = ui.subtext)
+                }
+                IconButton({ val restore = Local.deleteCategory(context, c.id); Undo.show("Deleted ${c.name}", restore) }) {
+                    Icon(Ic.Delete, "Delete ${c.name}", tint = ui.subtext)
                 }
             }
         }
+        item { Hint("Drag to reorder. Rules apply top to bottom, so a saved contact who is also a bank goes to whichever comes first. Tap a name to rename it.") }
     }
-    edit?.let { c -> TextPrompt("Rename category", "Name", c.name, { edit = null }) { edit = null; Local.renameCategory(context, c.id, it) } }
-    if (add) TextPrompt("Add category", "Name", "", { add = false }) { add = false; Local.addCategory(context, it) }
+    renaming?.let { c -> TextPrompt("Rename category", "Name", c.name, { renaming = null }) { renaming = null; Local.renameCategory(context, c.id, it) } }
+    if (add) TextPrompt("New category", "Name", "", { add = false }) { add = false; Local.addCategory(context, it) }
 }
 
 @Composable
@@ -418,17 +431,12 @@ fun PinnedScreen(back: () -> Unit) {
     }
     Page("Reorder pinned", back) {
         if (pinned.isEmpty()) item { Empty("No pinned conversations") }
-        item {
-            CardGroup {
-                pinned.forEachIndexed { i, (t, title) ->
-                    if (i > 0) Divider()
-                    ListRow(title, trailing = {
-                        IconButton({ if (i > 0) Local.reorderPinned(context, pinned.map { it.first }.toMutableList().apply { add(i - 1, removeAt(i)) }) }) { Icon(Ic.Up, "Move up", tint = ui.subtext) }
-                        IconButton({ if (i < pinned.lastIndex) Local.reorderPinned(context, pinned.map { it.first }.toMutableList().apply { add(i + 1, removeAt(i)) }) }) { Icon(Ic.Down, "Move down", tint = ui.subtext) }
-                    })
-                }
+        else item {
+            DragList(pinned, { it.first }, { Local.reorderPinned(context, it.map { p -> p.first }) }) { (_, title) ->
+                Text(title, Modifier.weight(1f).padding(end = 16.dp), fontSize = 17.sp, color = ui.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        item { Hint("Drag to reorder.") }
     }
 }
 
@@ -446,7 +454,6 @@ fun SettingsScreen(go: (Route) -> Unit, back: () -> Unit) {
             if (isDefault) Banner("Myna is your messaging app", "Texts arrive here. You can switch back to Samsung Messages any time.", "Switch back") { context.activity.handBack() }
             else Banner("Use Myna as your messaging app", "Right now you can read and send. Make it the default to get notifications, delete, block and receive picture messages here.", "Set as default") { context.activity.becomeDefault() }
         }
-        item { CardGroup { SwitchRow("Conversation categories", checked = flag(Local.CATEGORIES, false)) { Local.setFlag(context, Local.CATEGORIES, it) } } }
         item { CardGroup { SwitchRow("Trash", checked = flag(Local.TRASH, true)) { Local.setFlag(context, Local.TRASH, it) } } }
         item { Hint("Keep deleted messages for 30 days.") }
         item {

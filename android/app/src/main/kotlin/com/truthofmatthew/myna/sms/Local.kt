@@ -6,7 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 
-data class Category(val id: Long, val name: String)
+/** [rule] fills the category on its own (see [Kinds]); [hidden] keeps its chip off the list. */
+data class Category(val id: Long, val name: String, val rule: String? = null, val hidden: Boolean = false)
 data class Scheduled(val id: Long, val addresses: List<String>, val body: String, val at: Long, val sub: Int, val attachments: List<String>)
 data class BlockedText(val id: Long, val address: String, val body: String, val date: Long)
 
@@ -23,7 +24,7 @@ object Local {
     private fun db(context: Context): SQLiteDatabase =
         (helper ?: synchronized(this) { helper ?: Helper(context.applicationContext).also { helper = it } }).writableDatabase
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "myna.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "myna.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE pinned (thread INTEGER PRIMARY KEY, pos INTEGER)")
             db.execSQL("CREATE TABLE starred (msg TEXT PRIMARY KEY, thread INTEGER, at INTEGER)")
@@ -35,10 +36,31 @@ object Local {
             db.execSQL("CREATE TABLE blocked_text (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, body TEXT, date INTEGER)")
             db.execSQL("CREATE TABLE trash (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT, deleted INTEGER)")
             db.execSQL("CREATE TABLE draft (thread INTEGER PRIMARY KEY, text TEXT)")
+            upgrade(db, 1)
             listOf("Thanks!", "I'm in a meeting. I'll call you back.", "I'm on my way.", "Talk to you later.", "Can't talk now. Text me.")
                 .forEachIndexed { i, t -> db.insert("quick", null, ContentValues().apply { put("text", t); put("pos", i) }) }
         }
-        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = upgrade(db, old)
+
+        // 2: categories get rules and belong to senders, not threads; Contacts, Banks and Other come first.
+        private val context = context
+        private fun upgrade(db: SQLiteDatabase, old: Int) {
+            if (old < 2) {
+                db.execSQL("ALTER TABLE category ADD COLUMN rule TEXT")
+                db.execSQL("ALTER TABLE category ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE sender_category (sender TEXT PRIMARY KEY, category INTEGER)")
+                listOf("Contacts" to Kinds.CONTACTS, "Banks" to Kinds.BANKS, "Other" to Kinds.OTHER).forEachIndexed { i, (name, rule) ->
+                    db.insert("category", null, ContentValues().apply { put("name", name); put("rule", rule); put("pos", i - 3) })
+                }
+                db.rawQuery("SELECT thread, category FROM thread_category", null).use { c ->
+                    while (c.moveToNext()) {
+                        val addresses = runCatching { Phone.addressesOf(context, c.getLong(0)) }.getOrDefault(emptyList())
+                        if (addresses.isNotEmpty()) db.insertWithOnConflict("sender_category", null,
+                            ContentValues().apply { put("sender", Kinds.key(addresses)); put("category", c.getLong(1)) }, SQLiteDatabase.CONFLICT_IGNORE)
+                    }
+                }
+            }
+        }
     }
 
     private fun longs(context: Context, sql: String, vararg args: String) = buildList {
@@ -71,28 +93,42 @@ object Local {
 
     // Categories.
     fun categories(context: Context): List<Category> = buildList {
-        db(context).rawQuery("SELECT id, name FROM category ORDER BY pos, id", null).use { c -> while (c.moveToNext()) add(Category(c.getLong(0), c.getString(1))) }
+        db(context).rawQuery("SELECT id, name, rule, hidden FROM category ORDER BY pos, id", null).use { c ->
+            while (c.moveToNext()) add(Category(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3) == 1))
+        }
     }
     fun addCategory(context: Context, name: String): Long =
         db(context).insert("category", null, ContentValues().apply { put("name", name.trim()); put("pos", System.currentTimeMillis() / 1000) }).also { changed() }
     fun renameCategory(context: Context, id: Long, name: String) { db(context).update("category", ContentValues().apply { put("name", name.trim()) }, "id = ?", arrayOf(id.toString())); changed() }
-    fun deleteCategory(context: Context, id: Long) {
-        db(context).delete("category", "id = ?", arrayOf(id.toString()))
-        db(context).delete("thread_category", "category = ?", arrayOf(id.toString()))
+    fun hideCategory(context: Context, id: Long, hidden: Boolean) { db(context).update("category", ContentValues().apply { put("hidden", if (hidden) 1 else 0) }, "id = ?", arrayOf(id.toString())); changed() }
+
+    /** Deletes a category and returns a way to bring it back, senders and all. */
+    fun deleteCategory(context: Context, id: Long): () -> Unit {
+        val db = db(context)
+        val row = db.rawQuery("SELECT name, rule, hidden, pos FROM category WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) ContentValues().apply { put("id", id); put("name", c.getString(0)); put("rule", c.getString(1)); put("hidden", c.getInt(2)); put("pos", c.getLong(3)) } else null
+        }
+        val senders = senderCategories(context).filterValues { it == id }.keys
+        db.delete("category", "id = ?", arrayOf(id.toString()))
+        db.delete("sender_category", "category = ?", arrayOf(id.toString()))
         changed()
+        return { if (row != null) { db.insert("category", null, row); assign(context, senders, id) } }
     }
     fun reorderCategories(context: Context, order: List<Long>) {
         order.forEachIndexed { i, id -> db(context).update("category", ContentValues().apply { put("pos", i) }, "id = ?", arrayOf(id.toString())) }
         changed()
     }
-    fun threadCategories(context: Context): Map<Long, Set<Long>> = buildMap<Long, MutableSet<Long>> {
-        db(context).rawQuery("SELECT thread, category FROM thread_category", null).use { c -> while (c.moveToNext()) getOrPut(c.getLong(0)) { mutableSetOf() } += c.getLong(1) }
+
+    /** Senders you filed by hand ([Kinds.key] → category). */
+    fun senderCategories(context: Context): Map<String, Long> = buildMap {
+        db(context).rawQuery("SELECT sender, category FROM sender_category", null).use { c -> while (c.moveToNext()) put(c.getString(0), c.getLong(1)) }
     }
-    fun setCategories(context: Context, threads: Collection<Long>, categories: Set<Long>) {
+    /** Files senders under a category; null hands them back to the rules. */
+    fun assign(context: Context, senders: Collection<String>, category: Long?) {
         val db = db(context)
-        threads.forEach { t ->
-            db.delete("thread_category", "thread = ?", arrayOf(t.toString()))
-            categories.forEach { db.insert("thread_category", null, ContentValues().apply { put("thread", t); put("category", it) }) }
+        senders.forEach { s ->
+            if (category == null) db.delete("sender_category", "sender = ?", arrayOf(s))
+            else db.insertWithOnConflict("sender_category", null, ContentValues().apply { put("sender", s); put("category", category) }, SQLiteDatabase.CONFLICT_REPLACE)
         }
         changed()
     }
@@ -165,7 +201,6 @@ object Local {
 
     fun trashOn(context: Context) = flag(context, TRASH, true)
 
-    const val CATEGORIES = "categories"
     const val TRASH = "trash"
     const val DELIVERY_REPORTS = "delivery_reports"
     const val AUTO_DOWNLOAD = "mms_auto_download"

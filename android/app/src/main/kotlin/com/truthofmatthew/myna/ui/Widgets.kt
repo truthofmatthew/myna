@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.ColumnScope
@@ -135,7 +139,7 @@ fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 32.dp, vertica
 fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onBack) { Icon(Ic.Back, "Back", tint = ui.text) } else Spacer(Modifier.size(16.dp))
-        Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ui.text)
+        if (title.isNotEmpty()) Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ui.text)
         actions()
     }
 }
@@ -238,3 +242,38 @@ fun PillButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.combinedClickableSafe(onClick: () -> Unit, onLong: (() -> Unit)? = null) =
     combinedClickable(role = Role.Button, onLongClick = onLong, onClick = onClick)
+
+/** A card of rows you reorder by dragging the handle; [onDrop] gets the new order when you let go. */
+@Composable
+fun <T> DragList(items: List<T>, id: (T) -> Any, onDrop: (List<T>) -> Unit, row: @Composable RowScope.(T) -> Unit) {
+    var order by remember(items) { mutableStateOf(items) }
+    var dragging by remember { mutableStateOf<Any?>(null) }
+    var offset by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val height = 72.dp
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { height.toPx() }
+    CardGroup {
+        order.forEach { item ->
+            val k = id(item)
+            // Keyed, so a row keeps its gesture while it changes places.
+            androidx.compose.runtime.key(k) {
+                val lifted = dragging == k
+                Row(Modifier.fillMaxWidth().height(height).zIndex(if (lifted) 1f else 0f).graphicsLayer { translationY = if (lifted) offset else 0f }
+                    .background(if (lifted) ui.pressed else ui.card).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ic.Drag, "Drag to reorder", Modifier.size(48.dp).padding(12.dp).pointerInput(k) {
+                        detectDragGestures(
+                            onDragStart = { dragging = k; offset = 0f },
+                            onDragEnd = { dragging = null; offset = 0f; onDrop(order) },
+                            onDragCancel = { dragging = null; offset = 0f },
+                        ) { change, drag ->
+                            change.consume(); offset += drag.y
+                            val i = order.indexOfFirst { id(it) == k }
+                            if (offset > px / 2 && i < order.lastIndex) { order = order.toMutableList().apply { add(i + 1, removeAt(i)) }; offset -= px }
+                            else if (offset < -px / 2 && i > 0) { order = order.toMutableList().apply { add(i - 1, removeAt(i)) }; offset += px }
+                        }
+                    }, tint = ui.subtext)
+                    row(item)
+                }
+            }
+        }
+    }
+}
