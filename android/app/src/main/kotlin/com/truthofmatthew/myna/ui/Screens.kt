@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.truthofmatthew.myna.MainActivity
 import com.truthofmatthew.myna.sms.Block
 import com.truthofmatthew.myna.sms.Contact
+import com.truthofmatthew.myna.sms.Conversation
 import com.truthofmatthew.myna.sms.Local
 import com.truthofmatthew.myna.sms.Message
 import com.truthofmatthew.myna.sms.Phone
@@ -230,11 +231,21 @@ fun TrashScreen(back: () -> Unit) {
 
 // Block numbers and spam.
 
+/** A blocked number with its newest message, for the Blocked list. */
+data class BlockedRow(val number: String, val name: String, val date: Long?, val snippet: String?)
+
 @Composable
 fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
-    // Names are looked up here, off the main thread, with the list.
-    val numbers = live(emptyList<Pair<String, String>>()) { Block.numbers(this).map { it to Phone.name(this, it) } }
+    // Names and each number's newest message are looked up here, off the main thread. Newest first, like the
+    // conversation list, so the latest senders are on top; numbers that never texted go last.
+    val numbers = live(emptyList<BlockedRow>()) {
+        fun key(n: String) = n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
+        val newest = HashMap<String, Conversation>()
+        Phone.conversations(this).filter { it.addresses.size == 1 }.forEach { c -> newest.putIfAbsent(key(c.addresses[0]), c) }
+        Block.numbers(this).map { n -> val c = newest[key(n)]; BlockedRow(n, Phone.name(this, n), c?.date, c?.snippet) }
+            .sortedWith(compareByDescending<BlockedRow> { it.date ?: 0L }.thenBy { it.number })
+    }
     val phrases = live(emptyList<String>()) { Local.phrases(this) }
     val texts = live(emptyList<com.truthofmatthew.myna.sms.BlockedText>()) { Local.blockedTexts(this) }
     val isDefault = live(true) { Phone.isDefault(this) }
@@ -260,11 +271,13 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
         item(key = "add-number") {
             Column(Modifier.cardItem(first = true, last = shownNumbers.isEmpty())) { ListRow("Add number", icon = Ic.Add) { addNumber = true } }
         }
-        itemsIndexed(shownNumbers, key = { _, it -> "blocked-" + it.first }) { i, (n, name) ->
+        itemsIndexed(shownNumbers, key = { _, it -> "blocked-" + it.number }) { i, (n, name, date, snippet) ->
             Column(Modifier.cardItem(first = false, last = i == shownNumbers.lastIndex)) {
                 Divider()
                 // Tap a number to read its messages, like any conversation.
-                ListRow(name, n.takeIf { name != n } ?: "Tap to see messages", trailing = {
+                val summary = listOfNotNull(n.takeIf { name != n }, date?.let { shortTime(context, it) },
+                    snippet?.replace('\n', ' ')?.take(60)).joinToString(" · ").ifEmpty { "No messages" }
+                ListRow(name, summary, trailing = {
                     IconButton({ Thread { Block.block(context, n, false) }.start() }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) }
                 }) { openChat(context, listOf(n), go) }
             }
