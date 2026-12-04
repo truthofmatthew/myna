@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -145,7 +147,7 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LargeTitleList(title: String, subtitle: String? = null, bar: @Composable RowScope.(collapsed: Boolean) -> Unit,
-                   modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+                   modifier: Modifier = Modifier, below: (@Composable RowScope.() -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val state = rememberLazyListState()
     val collapsed by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     val header = (LocalConfiguration.current.screenHeightDp * 0.33f).dp
@@ -159,8 +161,11 @@ fun LargeTitleList(title: String, subtitle: String? = null, bar: @Composable Row
                 }
             }
             stickyHeader(key = "bar") {
-                Row(Modifier.fillMaxWidth().background(ui.background).then(if (collapsed) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)
-                    .height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { bar(collapsed) }
+                Column(Modifier.fillMaxWidth().background(ui.background).then(if (collapsed) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)) {
+                    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { bar(collapsed) }
+                    if (below != null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) { below() }
+                }
             }
             content()
             item { Spacer(Modifier.height(120.dp)) }

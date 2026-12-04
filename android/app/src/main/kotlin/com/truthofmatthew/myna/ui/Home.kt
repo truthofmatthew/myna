@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -147,6 +145,16 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
         LargeTitleList(
             title = if (selecting) (if (selected.isEmpty()) "Select conversations" else "${selected.size} selected") else "Messages",
             subtitle = if (!selecting) data.items.sumOf { it.c.unread }.takeIf { it > 0 }?.let { "$it unread message${if (it == 1) "" else "s"}" } else null,
+            below = if (selecting) null else ({
+                Chip("All", category == -1L) { category = -1 }
+                Chip("Contacts", category == -2L) { category = -2 }
+                Chip("Banks", category == -3L) { category = -3 }
+                Chip("Other", category == -4L) { category = -4 }
+                if (data.categoriesOn) {
+                    data.categories.forEach { c -> Chip(c.name, category == c.id) { category = c.id } }
+                    IconButton({ addCategory = true }) { Icon(Ic.Add, "Add category", tint = ui.text) }
+                }
+            }),
             bar = { collapsed ->
                 if (selecting) {
                     Checkbox(selected.size == shown.size && shown.isNotEmpty(), { all -> selected = if (all) shown.map { it.c.thread }.toSet() else emptySet() })
@@ -170,18 +178,7 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
                     }
                     return@LargeTitleList
                 }
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    run {
-                        Chip("All", category == -1L) { category = -1 }
-                        Chip("Contacts", category == -2L) { category = -2 }
-                        Chip("Banks", category == -3L) { category = -3 }
-                        Chip("Other", category == -4L) { category = -4 }
-                        if (data.categoriesOn) {
-                            data.categories.forEach { c -> Chip(c.name, category == c.id) { category = c.id } }
-                            IconButton({ addCategory = true }) { Icon(Ic.Add, "Add category", tint = ui.text) }
-                        }
-                    }
-                }
+                Spacer(Modifier.weight(1f))
                 IconButton({ filter = true }) { Icon(Ic.Filter, "Filter", tint = if (sim >= 0 || unreadOnly) ui.accent else ui.text) }
                 IconButton({ go(Route.Search) }) { Icon(Ic.Search, "Search", tint = ui.text) }
                 Box {
