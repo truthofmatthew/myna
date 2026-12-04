@@ -28,11 +28,11 @@ It's a menu-bar app for the Mac and an app for the phone, talking over your Wi-F
 
 - **A messaging app like Samsung Messages.** The same big-title list, conversation cards, bubbles, colors and menus as One UI, in the Vazirmatn Soft font, with Persian laid out right to left.
 - **Use it next to Samsung Messages, or instead of it.** As a second app it reads and sends. Tap **Set as default** in its Settings and texts arrive in Myna, with notifications you can reply to and mark read; **Switch back** returns to Samsung Messages any time.
-- **Conversations.** Pin and reorder, categories, a SIM and unread filter, search across every text, swipe right to call or left to mark read, and select several to pin, read, block or delete.
+- **Conversations.** Pin and reorder; Contacts, Banks and Other tabs that sort themselves, plus your own categories; a SIM and unread filter; a scrollbar you can drag through the whole list; search across every text, swipe right to call or left to mark read, and select several to pin, read, block or delete.
 - **Chats.** Pictures, video, audio, voice notes, contact cards, a subject line, scheduled messages, quick responses, starred messages, forward, share, details, and a SIM switch for dual-SIM phones. Long chats open instantly and load older messages as you scroll.
 - **Copy code.** Texts with a verification code get a **Copy code** button, in the chat and in the notification; a text with two codes lets you pick one. National ID numbers, amounts and phone numbers are left alone.
-- **Blocking.** Block from a chat or a selection; the conversation leaves your list. Block phrases, or every sender who isn't a contact. Tap a blocked number to read its texts. When Myna isn't the default, blocks are kept in Myna and move to the phone's own list once it is.
-- **Trash** keeps deleted messages for 30 days.
+- **Blocking.** Block from a chat or a selection; the conversation leaves your list. Block phrases, or every sender who isn't a contact. Tap a blocked number to read its texts; the list puts whoever texted last at the top. When Myna isn't the default, blocks are kept in Myna and move to the phone's own list once it is.
+- **Trash** keeps deleted messages for 30 days, one row per contact, so you can restore a whole conversation or a single text.
 - **Send as SMS only** (More settings) never sends picture messages: long texts go as several SMS parts and group texts go to each person separately.
 - **Pairing** with the Mac ends on "Paired with" your Mac and a Done button.
 
