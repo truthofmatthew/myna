@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Myna keeps your phone connected over Bluetooth when Wi-Fi drops.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_myna._tcp</string>

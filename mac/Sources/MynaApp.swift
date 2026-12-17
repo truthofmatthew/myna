@@ -14,6 +14,7 @@ struct MynaApp: App {
         }
         Texts.shared.setUp()
         Hub.shared.start()
+        Bluetooth.shared.start()
     }
 
     var body: some Scene {

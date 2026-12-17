@@ -28,6 +28,8 @@ import java.util.concurrent.TimeUnit
 class LinkService : Service() {
     @Volatile private var running = false
     @Volatile private var link: Link? = null
+    @Volatile private var wantCamera = false
+    @Volatile private var wifiDown = false
     private var camera: CameraStream? = null
     private var mic: MicStream? = null
     private var texts: Texts? = null
@@ -66,31 +68,22 @@ class LinkService : Service() {
                 } == true
             }
             try {
-                val address = discover(pairing) ?: findOnHotspot(pairing.port) ?: InetSocketAddress(pairing.host, pairing.port)
                 setStatus("Connecting to ${pairing.name}")
-                // First over Wi-Fi the phone has joined. Then unpinned: that reaches a Mac on the phone's own
-                // hotspot (Android has no Network object for it), and copes with Android refusing the pin (EPERM).
-                val socket = (if (wifi != null) listOf(wifi, null) else listOf(null)).firstNotNullOfOrNull { network ->
-                    val s = Socket()
-                    runCatching {
-                        if (network != null) network.bindSocket(s)
-                        s.connect(address, 5000)
-                        s
-                    }.onFailure { Log.i(TAG, "${if (network != null) "over Wi-Fi" else "unpinned"}: $it"); s.close() }.getOrNull()
-                } ?: run {
-                    if (wifi == null) setStatus("Turn on Wi-Fi or your hotspot to reach ${pairing.name}")
-                    throw java.io.IOException("can't reach $address")
-                }
-                socket.apply { soTimeout = 30_000; tcpNoDelay = true }
-                // Remember where the Mac was, for when Bonjour can't find it next time.
-                address.address.hostAddress?.let { if (it != pairing.host) pairing.copy(host = it).save(this) }
-                Link(socket, pairing.key).use { l ->
+                // Bluetooth first: it carries texts and calls and doesn't drop with the Wi-Fi. The camera needs Wi-Fi.
+                val bluetooth = { Bluetooth.connect(this, pairing)?.let { Link(it.inputStream, it.outputStream, it, pairing.key, bluetooth = true) } }
+                wifiDown = false
+                val over = (if (wantCamera) connectWifi(pairing, wifi) ?: run { wifiDown = true; bluetooth() } else bluetooth() ?: connectWifi(pairing, wifi))
+                    ?: run {
+                        if (wifi == null) setStatus("Turn on Wi-Fi, your hotspot or Bluetooth to reach ${pairing.name}")
+                        throw java.io.IOException("can't reach ${pairing.name}")
+                    }
+                over.use { l ->
                     link = l
                     active = l
                     l.sendMessage(JSONObject().put("t", "hello").put("name", deviceName()).put("app", 1))
                     texts = Texts(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
                     calls = Calls(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
-                    setStatus("Connected to ${pairing.name}")
+                    setStatus("Connected to ${pairing.name}${if (l.bluetooth) " over Bluetooth" else ""}")
                     while (running) {
                         val (type, body) = l.receive()
                         if (type == TYPE_MESSAGE) handle(l, JSONObject(String(body)))
@@ -109,15 +102,39 @@ class LinkService : Service() {
         }
     }
 
+    /** Connects over Wi-Fi or the phone's hotspot; null if the Mac isn't reachable that way. */
+    private fun connectWifi(pairing: Pairing, wifi: android.net.Network?): Link? {
+        val address = discover(pairing) ?: findOnHotspot(pairing.port) ?: InetSocketAddress(pairing.host, pairing.port)
+        // First over Wi-Fi the phone has joined. Then unpinned: that reaches a Mac on the phone's own
+        // hotspot (Android has no Network object for it), and copes with Android refusing the pin (EPERM).
+        val socket = (if (wifi != null) listOf(wifi, null) else listOf(null)).firstNotNullOfOrNull { network ->
+            val s = Socket()
+            runCatching {
+                if (network != null) network.bindSocket(s)
+                s.connect(address, 5000)
+                s
+            }.onFailure { Log.i(TAG, "${if (network != null) "over Wi-Fi" else "unpinned"}: $it"); s.close() }.getOrNull()
+        } ?: return null
+        socket.apply { soTimeout = 30_000; tcpNoDelay = true }
+        // Remember where the Mac was, for when Bonjour can't find it next time.
+        address.address.hostAddress?.let { if (it != pairing.host) pairing.copy(host = it).save(this) }
+        return Link(socket.getInputStream(), socket.getOutputStream(), socket, pairing.key)
+    }
+
     private fun handle(l: Link, message: JSONObject) {
         val t = message.optString("t")
         if (t.startsWith("sms.")) { texts?.handle(message); return }
         if (t.startsWith("call.")) { calls?.handle(message); return }
         when (t) {
             "ping" -> l.sendMessage(JSONObject().put("t", "pong"))
+            "caps" -> l.deflate = message.optBoolean("deflate")
             "camera" -> {
                 camera?.stop(); camera = null
-                if (message.optBoolean("on")) {
+                wantCamera = message.optBoolean("on")
+                // Video is too much for Bluetooth: reconnect over Wi-Fi, and the Mac asks for the camera again on hello.
+                // If Wi-Fi just failed, make do with Bluetooth.
+                if (wantCamera && l.bluetooth && !wifiDown) { l.close(); return }
+                if (wantCamera) {
                     camera = CameraStream(this, message.optString("camera") != "back",
                         onPacket = { flags, pts, data -> l.sendMedia(TYPE_VIDEO, flags, pts, data) },
                         onRotation = { w, h, r -> l.sendMessage(JSONObject().put("t", "video").put("w", w).put("h", h).put("rotation", r)) },

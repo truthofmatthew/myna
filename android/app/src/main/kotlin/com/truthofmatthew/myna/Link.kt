@@ -10,7 +10,8 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
-import java.net.Socket
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -21,6 +22,7 @@ import javax.crypto.spec.SecretKeySpec
 const val TYPE_MESSAGE = 1
 const val TYPE_VIDEO = 2
 const val TYPE_AUDIO = 3
+const val TYPE_DEFLATED = 4
 const val FLAG_KEY = 1
 const val FLAG_CONFIG = 2
 private const val MAX_FRAME = 4 shl 20
@@ -56,10 +58,13 @@ data class Pairing(val id: String, val name: String, val host: String, val port:
     }
 }
 
-/** One encrypted connection to the Mac: handshake, then AES-256-GCM frames with per-direction counters. */
-class Link(private val socket: Socket, pairingKey: ByteArray) : Closeable {
-    private val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
-    private val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+/**
+ * One encrypted connection to the Mac, over a Wi-Fi socket or a Bluetooth channel: handshake, then AES-256-GCM
+ * frames with per-direction counters.
+ */
+class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: Closeable, pairingKey: ByteArray, val bluetooth: Boolean = false) : Closeable {
+    private val input = DataInputStream(BufferedInputStream(rawInput))
+    private val output = DataOutputStream(BufferedOutputStream(rawOutput))
     private val sendKey: SecretKeySpec
     private val receiveKey: SecretKeySpec
     private var sendCounter = 0L
@@ -87,7 +92,13 @@ class Link(private val socket: Socket, pairingKey: ByteArray) : Closeable {
         output.flush()
     }
 
-    fun sendMessage(message: JSONObject) = send(TYPE_MESSAGE, message.toString().toByteArray())
+    /** Set once the Mac says it reads deflated messages; Bluetooth is slow, and text history is mostly JSON. */
+    @Volatile var deflate = false
+
+    fun sendMessage(message: JSONObject) {
+        val json = message.toString().toByteArray()
+        if (deflate && json.size > 1024) send(TYPE_DEFLATED, deflate(json)) else send(TYPE_MESSAGE, json)
+    }
 
     fun sendMedia(type: Int, flags: Int, ptsMicros: Long, data: ByteArray, offset: Int = 0, length: Int = data.size) =
         send(type, ByteBuffer.allocate(9 + length).put(flags.toByte()).putLong(ptsMicros).put(data, offset, length).array())
@@ -106,6 +117,18 @@ class Link(private val socket: Socket, pairingKey: ByteArray) : Closeable {
     override fun close() = socket.close()
 
     private fun nonce(counter: Long) = ByteBuffer.allocate(12).putInt(0).putLong(counter).array()
+}
+
+/** Raw DEFLATE (RFC 1951, no zlib header), what Apple's `.zlib` algorithm reads. */
+fun deflate(data: ByteArray): ByteArray {
+    val deflater = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, true)
+    deflater.setInput(data)
+    deflater.finish()
+    val out = java.io.ByteArrayOutputStream(data.size / 4 + 64)
+    val buffer = ByteArray(65536)
+    while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer))
+    deflater.end()
+    return out.toByteArray()
 }
 
 /** HKDF-SHA256 with a single 32-byte output block. */
