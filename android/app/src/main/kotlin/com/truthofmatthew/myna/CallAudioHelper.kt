@@ -91,6 +91,8 @@ object CallAudioHelper {
         private val track = audio.javaClass.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java)
             .invoke(audio, format(AudioFormat.CHANNEL_OUT_MONO)) as AudioTrack
         @Volatile private var running = true
+        private var played = 0L
+        private var peak = 0 // loudest sample sent into the call, for the log
 
         init {
             record.startRecording()
@@ -115,12 +117,18 @@ object CallAudioHelper {
             }, "myna-call-down").start()
         }
 
-        fun play(pcm: ByteArray) { if (running) track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING) }
+        fun play(pcm: ByteArray) {
+            if (!running) return
+            for (i in 0 until pcm.size / 2) peak = maxOf(peak, Math.abs((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)))
+            played += pcm.size / 2
+            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
+        }
 
         @Synchronized
         fun stop() {
             if (!running) return
             running = false
+            println("Myna call audio: call over, sent $played samples into it, loudest $peak")
             runCatching { record.stop() }; record.release()
             runCatching { track.stop() }; track.release()
         }

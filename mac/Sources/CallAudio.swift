@@ -44,10 +44,18 @@ final class CallAudio {
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         let inFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inFormat, to: format) else { throw CocoaError(.featureUnsupported) }
-        converter.downmix = true // voice processing can hand over several channels
+        // Voice processing hands over several copies of the voice (7 on a MacBook Air), and the converter's
+        // downmix turns them into silence: take the first channel and only resample it.
+        guard let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: inFormat.sampleRate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: mono, to: format) else { throw CocoaError(.featureUnsupported) }
         pending.removeAll()
-        input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buffer, _ in self?.capture(buffer, converter) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buffer, _ in
+            guard let first = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
+                  let samples = buffer.floatChannelData else { return }
+            first.frameLength = buffer.frameLength
+            first.floatChannelData![0].update(from: samples[0], count: Int(buffer.frameLength))
+            self?.capture(first, converter)
+        }
         try engine.start()
         player.play()
         running = true

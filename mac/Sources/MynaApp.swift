@@ -65,6 +65,7 @@ private struct MenuIcon: View {
             .accessibilityLabel("Myna")
             .onAppear {
                 MessagesWindow.open = { openWindow(id: "messages") }
+                DialPadWindow.open = { openWindow(id: "dialpad") }
                 if Demo.on {
                     Texts.shared.selection = [Demo.scene == "codes" ? 4 : 1]
                     openWindow(id: ["about": "about", "pair": "pair", "settings": "settings"][Demo.scene] ?? "messages")
@@ -112,10 +113,7 @@ private struct MenuContent: View {
         Divider()
         Button("Messages…") { MessagesWindow.show() }
             .keyboardShortcut("m")
-        Button("Dial Pad…") {
-            openWindow(id: "dialpad")
-            NSApp.activate()
-        }
+        Button("Dial Pad…") { DialPadWindow.show() }
         .keyboardShortcut("d")
         Button("Pair Phone…") {
             openWindow(id: "pair")

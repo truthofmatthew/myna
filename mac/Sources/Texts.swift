@@ -339,6 +339,17 @@ final class Texts: NSObject, ObservableObject, UNUserNotificationCenterDelegate 
 
 /// Opens the SwiftUI Messages window from outside a view (notifications). An AppKit-made window
 /// let the list scroll under the see-through toolbar with no blur, so the window comes from a Window scene.
+/// The dial pad doubles as the call window: status, Hang Up and the keypad.
+enum DialPadWindow {
+    /// Set by the menu bar icon, like MessagesWindow.open.
+    static var open: (() -> Void)?
+
+    static func show() {
+        open?()
+        NSApp.activate()
+    }
+}
+
 enum MessagesWindow {
     /// Set by the menu bar icon, which is always on screen and can reach SwiftUI's openWindow.
     static var open: (() -> Void)?

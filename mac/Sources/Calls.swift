@@ -56,7 +56,11 @@ final class Calls: ObservableObject {
         }
     }
 
-    func answer() { send(["t": "call.answer", "speaker": speakerphone, "audio": macAudio && audioReady]) }
+    /// Answers, and opens the dial pad as the call window (from the menu, a notification or anywhere).
+    func answer() {
+        send(["t": "call.answer", "speaker": speakerphone, "audio": macAudio && audioReady])
+        DialPadWindow.show()
+    }
 
     /// A keypad tone on the call, for menus like "press 1".
     func tone(_ digit: Character) {
@@ -69,6 +73,7 @@ final class Calls: ObservableObject {
         let n = number.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
         send(["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady])
+        DialPadWindow.show()
     }
 
     private func send(_ m: [String: Any]) {
