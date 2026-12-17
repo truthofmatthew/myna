@@ -14,6 +14,11 @@ final class Calls: ObservableObject {
     @Published private(set) var problem: String?
     /// The phone's call audio helper is running, so this Mac can carry calls' sound.
     @Published private(set) var audioReady = false
+    /// This call's sound is on the Mac right now.
+    @Published private(set) var audioOn = false
+    /// Recording this call; `lastRecording` is the file of the one that just ended.
+    @Published private(set) var recording = false
+    @Published private(set) var lastRecording: URL?
 
     var who: String { name ?? number ?? "Unknown caller" }
 
@@ -21,6 +26,50 @@ final class Calls: ObservableObject {
     var macAudio: Bool {
         get { UserDefaults.standard.object(forKey: "callAudio") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "callAudio"); objectWillChange.send() }
+    }
+
+    /// Opus bitrate for call audio both ways, picked in Settings: 16, 12 or 8 kbit/s.
+    var callBitrate: Int {
+        get { UserDefaults.standard.object(forKey: "callBitrate") as? Int ?? 16_000 }
+        set { UserDefaults.standard.set(newValue, forKey: "callBitrate"); objectWillChange.send(); retune() }
+    }
+
+    /// How much call audio each side holds after a gap before playing: 40, 80 or 160 ms. Less is quicker, more is smoother.
+    var callBuffer: Int {
+        get { UserDefaults.standard.object(forKey: "callBuffer") as? Int ?? 80 }
+        set { UserDefaults.standard.set(newValue, forKey: "callBuffer"); objectWillChange.send(); retune() }
+    }
+
+    /// The Mac's echo cancelling for call audio. Off sounds more natural with headphones.
+    var echoCancelling: Bool {
+        get { UserDefaults.standard.object(forKey: "callEchoCancelling") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "callEchoCancelling"); objectWillChange.send()
+            CallAudio.shared.setEchoCancelling(newValue)
+        }
+    }
+
+    /// Quality and delay changes reach a call in progress, so they can be compared live.
+    private func retune() {
+        guard audioOn else { return }
+        CallAudio.shared.tune(bitrate: callBitrate, bufferMs: callBuffer)
+        send(["t": "call.audio.tune", "bitrate": callBitrate, "buffer": callBuffer])
+    }
+
+    /// Starts or stops recording this call to ~/Music/Myna Recordings. Only while its sound is on the Mac.
+    func toggleRecording() {
+        if recording {
+            lastRecording = CallAudio.shared.stopRecording()
+            recording = false
+        } else {
+            do {
+                _ = try CallAudio.shared.startRecording(name: who)
+                recording = true
+                lastRecording = nil
+            } catch {
+                problem = "Myna couldn't start recording: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// You answered or dialed on the Mac, so you're probably not holding the phone: use its loudspeaker.
@@ -39,16 +88,20 @@ final class Calls: ObservableObject {
             if new == .ringing && state != .ringing { notifyRinging() }
             if new != .ringing { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call"]) }
             state = new
-            if new != .idle { problem = nil } else { CallAudio.shared.stop() }
+            if new != .idle { problem = nil } else { endAudio() }
         case "call.speaker":
             if m["on"] as? Bool == false { problem = "The phone didn't switch to speaker. Tap Speaker on the phone." }
         case "call.audio.ready":
             audioReady = m["on"] as? Bool ?? false
         case "call.audio":
             if m["on"] as? Bool == true {
-                CallAudio.shared.start { [weak self] why in self?.problem = why }
+                audioOn = true
+                CallAudio.shared.start(bitrate: callBitrate, bufferMs: callBuffer, echoCancelling: echoCancelling) { [weak self] why in
+                    self?.problem = why
+                    self?.audioOn = false
+                }
             } else {
-                CallAudio.shared.stop()
+                endAudio()
             }
         case "call.error":
             problem = m["error"] as? String
@@ -57,8 +110,14 @@ final class Calls: ObservableObject {
     }
 
     /// Answers, and opens the dial pad as the call window (from the menu, a notification or anywhere).
+    private func endAudio() {
+        if recording { lastRecording = CallAudio.shared.stopRecording(); recording = false }
+        audioOn = false
+        CallAudio.shared.stop()
+    }
+
     func answer() {
-        send(["t": "call.answer", "speaker": speakerphone, "audio": macAudio && audioReady])
+        send(["t": "call.answer", "speaker": speakerphone, "audio": macAudio && audioReady, "bitrate": callBitrate, "buffer": callBuffer])
         DialPadWindow.show()
     }
 
@@ -72,7 +131,7 @@ final class Calls: ObservableObject {
     func dial(_ number: String) {
         let n = number.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
-        send(["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady])
+        send(["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady, "bitrate": callBitrate, "buffer": callBuffer])
         DialPadWindow.show()
     }
 

@@ -35,6 +35,7 @@ object CallAudioHelper {
     const val STOP = 2
     const val AUDIO = 3
     const val ENDED = 4
+    const val TUNE = 5 // body: u16 delay buffer in 20 ms frames (START carries the same)
 
     private const val SHELL = "com.android.shell"
     private const val TOKEN_PATH = "/sdcard/Android/data/com.truthofmatthew.myna/files/$TOKEN_FILE"
@@ -65,7 +66,8 @@ object CallAudioHelper {
                     if (type < 0) return
                     val body = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
                     when (type) {
-                        START -> { call?.stop(); call = runCatching { Call(audio, output) }.getOrElse { ended(output, it); null } }
+                        START -> { call?.stop(); call = runCatching { Call(audio, output) }.getOrElse { ended(output, it); null }; call?.tune(body) }
+                        TUNE -> call?.tune(body)
                         STOP -> { call?.stop(); call = null }
                         AUDIO -> call?.play(body)
                     }
@@ -91,8 +93,10 @@ object CallAudioHelper {
         private val track = audio.javaClass.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java)
             .invoke(audio, format(AudioFormat.CHANNEL_OUT_MONO)) as AudioTrack
         @Volatile private var running = true
-        // The Mac's audio arrives in uneven bursts: hold up to 200 ms and let the track take it at its own pace.
-        private val toCall = java.util.concurrent.ArrayBlockingQueue<ByteArray>(10)
+        // The Mac's audio arrives in uneven bursts: queue it and let the track take it at its own pace. After a gap,
+        // wait for `prefill` frames (the Mac's delay buffer setting) before writing again.
+        private val toCall = java.util.concurrent.ArrayBlockingQueue<ByteArray>(16)
+        @Volatile private var prefill = 4
         // For the log line at the end of each call.
         private var sent = 0L; private var sentPeak = 0; private var dropped = 0
         private var heard = 0L; private var heardPeak = 0
@@ -123,8 +127,7 @@ object CallAudioHelper {
             Thread({
                 try {
                     while (running) {
-                        // After a gap, wait for 80 ms of audio so the next one doesn't come right away.
-                        while (running && toCall.size < 4) Thread.sleep(10)
+                        while (running && toCall.size < prefill) Thread.sleep(10)
                         while (running) {
                             val frame = toCall.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
                             track.write(frame, 0, frame.size) // blocks: paces the queue to the call
@@ -133,6 +136,10 @@ object CallAudioHelper {
                 } catch (_: Exception) {
                 }
             }, "myna-call-up").start()
+        }
+
+        fun tune(body: ByteArray) {
+            if (body.size >= 2) prefill = (((body[0].toInt() and 0xff) shl 8) or (body[1].toInt() and 0xff)).coerceIn(1, 12)
         }
 
         fun play(pcm: ByteArray) {

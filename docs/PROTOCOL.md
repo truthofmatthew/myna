@@ -56,7 +56,7 @@ Plaintext starts with a type byte:
 | 2 | video | `[flags u8][pts µs u64][H.264 Annex B]`: flags bit 0 = key frame, bit 1 = config (SPS/PPS) |
 | 3 | audio | `[flags u8][pts µs u64][one Opus packet, 48 kHz mono, 20 ms]` |
 | 4 | deflated message | UTF-8 JSON in raw DEFLATE (RFC 1951, no zlib header). The phone sends messages over 1 KiB this way once the Mac has sent `caps` with `deflate`. |
-| 5 | call audio | One Opus packet: 20 ms of the call, 16 kHz mono, 16 kbit/s (about 40 bytes). Phone → Mac the far side, Mac → phone the Mac's mic. |
+| 5 | call audio | One Opus packet: 20 ms of the call, 16 kHz mono, at the `bitrate` the Mac picked (16 kbit/s is about 40 bytes). Phone → Mac the far side, Mac → phone the Mac's mic. |
 
 ## Messages
 
@@ -118,14 +118,15 @@ Mac → phone:
 Apps can't touch a cell call's audio, but adb's shell user holds `CALL_AUDIO_INTERCEPTION`. So a helper, `CallAudioHelper` in the Android app, runs as the shell user: the Mac's **Set Up Call Audio…** starts it over adb with `app_process`, and it keeps running until the phone restarts.
 
 - Myna writes a random 32-byte token to its own folder in shared storage (`Android/data/com.truthofmatthew.myna/files/call-audio-token`), which the shell user can read and other apps can't, and listens on `127.0.0.1:47124`. The helper connects, sends the token, and Myna drops it if the token is wrong.
-- Between them, both ways: `[type u8][length u16][body]`. Myna → helper: 1 start, 2 stop, 3 audio (16 kHz 16-bit PCM). Helper → Myna: 3 audio, 4 ended (body: why, may be empty).
+- Between them, both ways: `[type u8][length u16][body]`. Myna → helper: 1 start, 2 stop, 3 audio (16 kHz 16-bit PCM), 5 tune; start and tune carry the delay buffer as a u16 count of 20 ms frames. Helper → Myna: 3 audio, 4 ended (body: why, may be empty).
 - On start the helper opens `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack`; Myna encodes and decodes Opus and passes it to and from the Mac as type 5 frames.
 - Delay stays bounded: each side keeps at most 200 ms of call audio waiting (Myna before the link, the helper before the call, the Mac before its speakers) and drops the oldest past that, so a slow link costs a gap rather than a growing lag.
 
 Messages:
 
 - `{"t":"call.audio.ready","on":true}` (phone → Mac): the helper is connected; `false` when it goes away.
-- `call.answer` and `call.dial` take `"audio":true` when the Mac wants to carry the call. About a second after the call goes off-hook the phone starts the helper and sends `{"t":"call.audio","on":true}`, and the Mac starts playing and capturing (with voice processing, so its speakers don't echo back). Without the helper it sends `call.error` and falls back to the loudspeaker if `speaker` was set.
+- `call.answer` and `call.dial` take `"audio":true` when the Mac wants to carry the call, `"bitrate"`: the Opus bitrate for both ways (16000, 12000 or 8000 from the Mac's Settings; the phone accepts 6000 to 32000), and `"buffer"`: the delay buffer in ms (40, 80 or 160), how much audio each side holds after a gap before playing.
+- `{"t":"call.audio.tune","bitrate":12000,"buffer":40}` (Mac → phone): the same settings changed during a call; the phone starts a new encoder (a 20 ms blip) and passes the buffer to the helper. About a second after the call goes off-hook the phone starts the helper and sends `{"t":"call.audio","on":true}`, and the Mac starts playing and capturing (with voice processing, so its speakers don't echo back). Without the helper it sends `call.error` and falls back to the loudspeaker if `speaker` was set.
 - `{"t":"call.audio","on":false}` (phone → Mac): the audio stopped during the call.
 
 ## Mac to Chrome

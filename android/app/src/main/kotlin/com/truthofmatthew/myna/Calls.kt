@@ -30,6 +30,8 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
     private var number: String? = null
     @Volatile private var speakerWanted = false // the Mac answered or dialed, so you're not holding the phone
     @Volatile private var audioWanted = false // and wants to hear and speak the call on the Mac
+    @Volatile private var bitrate = 16_000 // Opus bitrate the Mac picked in its Settings
+    @Volatile private var bufferMs = 80 // and its delay buffer
 
     // PhoneStateListener is deprecated, but it's the one that still passes the caller's number (with READ_CALL_LOG).
     @Suppress("DEPRECATION")
@@ -57,6 +59,7 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
             "call.answer" -> if (allowed(Manifest.permission.ANSWER_PHONE_CALLS)) {
                 speakerWanted = message.optBoolean("speaker")
                 audioWanted = message.optBoolean("audio")
+                takeSettings(message)
                 telecom.acceptRingingCall()
             } else missing("answer calls")
             "call.end" -> if (allowed(Manifest.permission.ANSWER_PHONE_CALLS)) {
@@ -67,12 +70,14 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
                 val call = InCall.active ?: return error(ONGOING_CALLS)
                 if (!call.tone(digit)) error("There's no connected call to send tones to.")
             }
+            "call.audio.tune" -> { takeSettings(message); audio?.tune(bitrate, bufferMs) }
             "call.dial" -> {
                 val to = message.optString("number").filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
                 if (to.isEmpty()) return
                 if (allowed(Manifest.permission.CALL_PHONE)) {
                     speakerWanted = message.optBoolean("speaker")
                     audioWanted = message.optBoolean("audio")
+                    takeSettings(message)
                     telecom.placeCall(Uri.fromParts("tel", to, null), null)
                 } else missing("place calls")
             }
@@ -101,9 +106,14 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
         if (state == TelephonyManager.CALL_STATE_IDLE) number = null
     }
 
+    private fun takeSettings(message: JSONObject) {
+        bitrate = message.optInt("bitrate", 16_000).coerceIn(6_000, 32_000)
+        bufferMs = message.optInt("buffer", 80).coerceIn(20, 240)
+    }
+
     private fun callAudioOn() {
         if (last != TelephonyManager.CALL_STATE_OFFHOOK) return
-        if (audio?.start() == true) return send(JSONObject().put("t", "call.audio").put("on", true))
+        if (audio?.start(bitrate, bufferMs) == true) return send(JSONObject().put("t", "call.audio").put("on", true))
         audioWanted = false
         error("Call audio isn't on. On the Mac, choose Set Up Call Audio in the Myna menu.")
         if (speakerWanted) speakerOn()

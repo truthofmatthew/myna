@@ -8,6 +8,7 @@ import com.truthofmatthew.myna.CallAudioHelper.AUDIO
 import com.truthofmatthew.myna.CallAudioHelper.ENDED
 import com.truthofmatthew.myna.CallAudioHelper.START
 import com.truthofmatthew.myna.CallAudioHelper.STOP
+import com.truthofmatthew.myna.CallAudioHelper.TUNE
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -87,14 +88,25 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
 
     /** Starts carrying the call's audio; false if the helper isn't running. */
     @Synchronized
-    fun start(): Boolean {
+    fun start(bitrate: Int, bufferMs: Int): Boolean {
         if (helper == null) return false
         closeCodecs()
-        encoder = OpusEncoder()
+        encoder = OpusEncoder(bitrate)
         decoder = OpusDecoder()
         outgoing.clear()
-        return send(START, ByteArray(0))
+        return send(START, frames(bufferMs))
     }
+
+    /** Quality and delay changed on the Mac during the call: a new encoder (a 20 ms blip) and the helper's buffer. */
+    @Synchronized
+    fun tune(bitrate: Int, bufferMs: Int) {
+        if (encoder == null) return
+        encoder?.close()
+        encoder = OpusEncoder(bitrate)
+        send(TUNE, frames(bufferMs))
+    }
+
+    private fun frames(bufferMs: Int) = (bufferMs / 20).coerceIn(1, 12).let { byteArrayOf((it shr 8).toByte(), it.toByte()) }
 
     @Synchronized
     fun stop() {
@@ -127,11 +139,11 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
     companion object { private const val TAG = "MynaCallAudio" }
 }
 
-/** Opus for call audio: 16 kHz mono PCM in 20 ms frames ↔ packets of about 40 bytes at 16 kbit/s. */
-class OpusEncoder {
+/** Opus for call audio: 16 kHz mono PCM in 20 ms frames → packets of 20 to 40 bytes at 8 to 16 kbit/s. */
+class OpusEncoder(bitrate: Int) {
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).apply {
         configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, CallAudioHelper.RATE, 1).apply {
-            setInteger(MediaFormat.KEY_BIT_RATE, CALL_BITRATE)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
         }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         start()
     }
@@ -204,6 +216,3 @@ class OpusDecoder {
 
     fun close() { runCatching { codec.stop() }; codec.release() }
 }
-
-/** Opus bitrate for calls, both ways: small enough for Bluetooth, still wideband speech. Same on the Mac. */
-const val CALL_BITRATE = 16_000

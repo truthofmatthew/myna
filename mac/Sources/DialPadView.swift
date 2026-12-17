@@ -55,21 +55,57 @@ struct DialPadView: View {
             }
 
             HStack(spacing: 18) {
-                Color.clear.frame(width: 64, height: 1)
+                if inCall {
+                    Button { calls.toggleRecording() } label: {
+                        Image(systemName: calls.recording ? "stop.circle.fill" : "record.circle")
+                            .font(.system(size: 22))
+                            .foregroundStyle(calls.recording ? Color.red : Color.primary)
+                            .frame(width: 64, height: 64)
+                            .background(Color.secondary.opacity(0.15), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!calls.audioOn)
+                    .help(calls.audioOn ? (calls.recording ? "Stop recording" : "Record this call") : "Recording needs the call's sound on the Mac")
+                    .accessibilityLabel(calls.recording ? "Stop recording" : "Record")
+                } else {
+                    Color.clear.frame(width: 64, height: 1)
+                }
                 if inCall {
                     roundButton("phone.down.fill", color: .red, label: "Hang up") { calls.end() }
                 } else {
                     roundButton("phone.fill", color: .green, label: "Call") { call() }
                         .disabled(number.isEmpty || hub.phoneName == nil)
                 }
-                Button { if !number.isEmpty { number.removeLast() } } label: {
-                    Image(systemName: "delete.left").font(.system(size: 20)).frame(width: 64, height: 64)
+                if inCall {
+                    Menu {
+                        CallTuning(calls: calls)
+                    } label: {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 20))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 64, height: 64)
+                    .disabled(!calls.audioOn)
+                    .help("Quality, delay buffer and echo cancelling, changed live")
+                    .accessibilityLabel("Call audio settings")
+                } else {
+                    Button { if !number.isEmpty { number.removeLast() } } label: {
+                        Image(systemName: "delete.left").font(.system(size: 20)).frame(width: 64, height: 64)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .opacity(number.isEmpty ? 0 : 1)
+                    .disabled(number.isEmpty)
+                    .accessibilityLabel("Delete")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .opacity(inCall || number.isEmpty ? 0 : 1)
-                .disabled(inCall || number.isEmpty)
-                .accessibilityLabel("Delete")
+            }
+
+            if calls.recording {
+                Label("Recording", systemImage: "circle.fill").font(.callout).foregroundStyle(.red)
+            } else if let file = calls.lastRecording {
+                Button("Show Recording in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    .buttonStyle(.link)
             }
 
             if let problem = calls.problem {
