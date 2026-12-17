@@ -1,9 +1,10 @@
 import AVFoundation
 import Foundation
 
-/// A call's far side out of the Mac's speakers or headphones, and the Mac's mic into the call, as 16 kHz µ-law
-/// frames through the phone's call audio helper (docs/PROTOCOL.md, "Call audio"). Voice processing keeps the
-/// speakers' sound out of the mic, so the other person doesn't hear themselves.
+/// A call's far side out of the Mac's speakers or headphones, and the Mac's mic into the call, as Opus packets
+/// (16 kHz mono, 20 ms, 16 kbit/s, small enough for Bluetooth) through the phone's call audio helper
+/// (docs/PROTOCOL.md, "Call audio"). Voice processing keeps the speakers' sound out of the mic, so the other
+/// person doesn't hear themselves.
 final class CallAudio {
     static let shared = CallAudio()
 
@@ -13,11 +14,20 @@ final class CallAudio {
     private let queue = DispatchQueue(label: "myna.callaudio")
     private var running = false
     private var queued = 0         // frames waiting to play, on `queue`
-    private var pending: [Int16] = [] // mic samples not sent yet, on the tap's thread
+    private var pending: [Float] = [] // mic samples not sent yet, on the tap's thread
+    private var encoder: AVAudioConverter? // on the tap's thread
+    private var decoder: AVAudioConverter? // on `queue`
     // For the log line at the end of each call (~/Library/Logs/Myna/call-audio.log).
-    private var received = 0, dropped = 0, receivedPeak: Int16 = 0, sent = 0
+    private var received = 0, receivedBytes = 0, dropped = 0, receivedPeak: Float = 0, sent = 0, sentBytes = 0
 
     static let frame = 320 // 20 ms at 16 kHz
+    static let bitrate = 16_000 // same as CALL_BITRATE on the phone
+    private let opus: AVAudioFormat = {
+        var description = AudioStreamBasicDescription(mSampleRate: 16000, mFormatID: kAudioFormatOpus, mFormatFlags: 0,
+            mBytesPerPacket: 0, mFramesPerPacket: AVAudioFrameCount(frame), mBytesPerFrame: 0, mChannelsPerFrame: 1,
+            mBitsPerChannel: 0, mReserved: 0)
+        return AVAudioFormat(streamDescription: &description)!
+    }()
 
     /// Starts playing and capturing; calls `failed` on the main thread if the Mac can't.
     func start(failed: @escaping (String) -> Void) {
@@ -50,6 +60,11 @@ final class CallAudio {
         // downmix turns them into silence: take the first channel and only resample it.
         guard let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: inFormat.sampleRate, channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: mono, to: format) else { throw CocoaError(.featureUnsupported) }
+        guard let encoder = AVAudioConverter(from: format, to: opus), let decoder = AVAudioConverter(from: opus, to: format)
+        else { throw CocoaError(.featureUnsupported) }
+        encoder.bitRate = Self.bitrate
+        self.encoder = encoder
+        self.decoder = decoder
         pending.removeAll()
         input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buffer, _ in
             guard let first = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
@@ -72,11 +87,13 @@ final class CallAudio {
         engine.detach(player)
         try? engine.inputNode.setVoiceProcessingEnabled(false)
         queued = 0
-        log("call over. From the phone: \(received) frames, loudest \(receivedPeak), \(dropped) dropped. To the phone: \(sent) frames")
-        received = 0; dropped = 0; receivedPeak = 0; sent = 0
+        let perPacket = { (bytes: Int, packets: Int) in packets == 0 ? 0 : bytes / packets }
+        log("call over. From the phone: \(received) packets (\(perPacket(receivedBytes, received)) bytes each), " +
+            "loudest \(String(format: "%.2f", receivedPeak)), \(dropped) dropped. To the phone: \(sent) packets (\(perPacket(sentBytes, sent)) bytes each)")
+        received = 0; receivedBytes = 0; dropped = 0; receivedPeak = 0; sent = 0; sentBytes = 0
     }
 
-    /// Mic audio, converted to 16 kHz mono and sent in 20 ms frames.
+    /// Mic audio, converted to 16 kHz mono and sent as one Opus packet per 20 ms.
     private func capture(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) {
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
         guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -88,29 +105,55 @@ final class CallAudio {
             return buffer
         }
         guard let samples = out.floatChannelData?[0] else { return }
-        for i in 0..<Int(out.frameLength) { pending.append(Int16(max(-1, min(1, samples[i])) * 32767)) }
+        pending.append(contentsOf: UnsafeBufferPointer(start: samples, count: Int(out.frameLength)))
         while pending.count >= Self.frame {
-            Hub.shared.sendCallAudio(Data(pending.prefix(Self.frame).map(MuLaw.encode)))
-            queue.async { self.sent += 1 }
+            if let packet = encode(Array(pending.prefix(Self.frame))) {
+                Hub.shared.sendCallAudio(packet)
+                queue.async { self.sent += 1; self.sentBytes += packet.count }
+            }
             pending.removeFirst(Self.frame)
         }
     }
 
-    /// One frame of the far side, from the phone.
-    func play(_ ulaw: Data) {
+    private func encode(_ samples: [Float]) -> Data? {
+        guard let encoder, let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return nil }
+        pcm.frameLength = AVAudioFrameCount(samples.count)
+        pcm.floatChannelData![0].update(from: samples, count: samples.count)
+        let packet = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: max(encoder.maximumOutputPacketSize, 1))
+        var given = false
+        encoder.convert(to: packet, error: nil) { _, status in
+            if given { status.pointee = .noDataNow; return nil }
+            given = true
+            status.pointee = .haveData
+            return pcm
+        }
+        return packet.packetCount == 0 ? nil : Data(bytes: packet.data, count: Int(packet.byteLength))
+    }
+
+    /// One Opus packet of the far side, from the phone.
+    func play(_ packet: Data) {
         queue.async { [self] in
-            guard running else { return }
+            guard running, let decoder else { return }
             received += 1
-            // More than 300 ms behind (a slow link): drop frames to catch up rather than lag.
-            guard queued < 15 else { dropped += 1; return }
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(ulaw.count)) else { return }
-            buffer.frameLength = AVAudioFrameCount(ulaw.count)
-            let samples = buffer.floatChannelData![0]
-            for (i, byte) in ulaw.enumerated() {
-                let s = MuLaw.decode(byte)
-                receivedPeak = max(receivedPeak, s == .min ? .max : abs(s))
-                samples[i] = Float(s) / 32768
+            receivedBytes += packet.count
+            // More than 200 ms behind (a slow link): drop packets to catch up rather than lag.
+            guard queued < 10 else { dropped += 1; return }
+            let compressed = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: packet.count)
+            packet.copyBytes(to: compressed.data.assumingMemoryBound(to: UInt8.self), count: packet.count)
+            compressed.byteLength = UInt32(packet.count)
+            compressed.packetCount = 1
+            compressed.packetDescriptions?[0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.count))
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960) else { return }
+            var given = false
+            decoder.convert(to: buffer, error: nil) { _, status in
+                if given { status.pointee = .noDataNow; return nil }
+                given = true
+                status.pointee = .haveData
+                return compressed
             }
+            guard buffer.frameLength > 0 else { return }
+            let samples = buffer.floatChannelData![0]
+            for i in 0..<Int(buffer.frameLength) { receivedPeak = max(receivedPeak, abs(samples[i])) }
             queued += 1
             player.scheduleBuffer(buffer) { [weak self] in self?.queue.async { self?.queued -= 1 } }
         }
@@ -160,26 +203,5 @@ final class CallAudio {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-/// G.711 µ-law, as the phone's MuLaw in CallAudio.kt.
-enum MuLaw {
-    static func encode(_ sample: Int16) -> UInt8 {
-        var x = Int(sample)
-        let sign = x < 0 ? 0x80 : 0
-        if x < 0 { x = -x }
-        x = min(x, 32635) + 0x84
-        var exponent = 7
-        var mask = 0x4000
-        while x & mask == 0 && exponent > 0 { exponent -= 1; mask >>= 1 }
-        let mantissa = (x >> (exponent + 3)) & 0x0f
-        return ~UInt8(sign | (exponent << 4) | mantissa)
-    }
-
-    static func decode(_ byte: UInt8) -> Int16 {
-        let u = Int(~byte)
-        let x = ((((u & 0x0f) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84
-        return Int16(u & 0x80 != 0 ? -x : x)
     }
 }

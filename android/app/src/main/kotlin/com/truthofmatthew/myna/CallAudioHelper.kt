@@ -91,8 +91,8 @@ object CallAudioHelper {
         private val track = audio.javaClass.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java)
             .invoke(audio, format(AudioFormat.CHANNEL_OUT_MONO)) as AudioTrack
         @Volatile private var running = true
-        // The Mac's audio arrives in uneven bursts: hold up to 500 ms and let the track take it at its own pace.
-        private val toCall = java.util.concurrent.ArrayBlockingQueue<ByteArray>(25)
+        // The Mac's audio arrives in uneven bursts: hold up to 200 ms and let the track take it at its own pace.
+        private val toCall = java.util.concurrent.ArrayBlockingQueue<ByteArray>(10)
         // For the log line at the end of each call.
         private var sent = 0L; private var sentPeak = 0; private var dropped = 0
         private var heard = 0L; private var heardPeak = 0

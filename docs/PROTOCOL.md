@@ -56,7 +56,7 @@ Plaintext starts with a type byte:
 | 2 | video | `[flags u8][pts µs u64][H.264 Annex B]`: flags bit 0 = key frame, bit 1 = config (SPS/PPS) |
 | 3 | audio | `[flags u8][pts µs u64][one Opus packet, 48 kHz mono, 20 ms]` |
 | 4 | deflated message | UTF-8 JSON in raw DEFLATE (RFC 1951, no zlib header). The phone sends messages over 1 KiB this way once the Mac has sent `caps` with `deflate`. |
-| 5 | call audio | 20 ms of the call at 16 kHz mono, G.711 µ-law (320 bytes): phone → Mac the far side, Mac → phone the Mac's mic. |
+| 5 | call audio | One Opus packet: 20 ms of the call, 16 kHz mono, 16 kbit/s (about 40 bytes). Phone → Mac the far side, Mac → phone the Mac's mic. |
 
 ## Messages
 
@@ -119,7 +119,8 @@ Apps can't touch a cell call's audio, but adb's shell user holds `CALL_AUDIO_INT
 
 - Myna writes a random 32-byte token to its own folder in shared storage (`Android/data/com.truthofmatthew.myna/files/call-audio-token`), which the shell user can read and other apps can't, and listens on `127.0.0.1:47124`. The helper connects, sends the token, and Myna drops it if the token is wrong.
 - Between them, both ways: `[type u8][length u16][body]`. Myna → helper: 1 start, 2 stop, 3 audio (16 kHz 16-bit PCM). Helper → Myna: 3 audio, 4 ended (body: why, may be empty).
-- On start the helper opens `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack`; Myna passes their audio to and from the Mac as type 5 frames.
+- On start the helper opens `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack`; Myna encodes and decodes Opus and passes it to and from the Mac as type 5 frames.
+- Delay stays bounded: each side keeps at most 200 ms of call audio waiting (Myna before the link, the helper before the call, the Mac before its speakers) and drops the oldest past that, so a slow link costs a gap rather than a growing lag.
 
 Messages:
 

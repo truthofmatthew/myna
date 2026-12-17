@@ -1,6 +1,8 @@
 package com.truthofmatthew.myna
 
 import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaFormat
 import android.util.Log
 import com.truthofmatthew.myna.CallAudioHelper.AUDIO
 import com.truthofmatthew.myna.CallAudioHelper.ENDED
@@ -11,6 +13,10 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -19,7 +25,8 @@ import java.security.SecureRandom
 
 /**
  * The app's end of call audio: waits for CallAudioHelper on 127.0.0.1, and while a call from the Mac is on,
- * passes its audio to and from the Mac as 16 kHz µ-law frames (type 5, docs/PROTOCOL.md "Call audio").
+ * passes its audio to and from the Mac as Opus packets (type 5, docs/PROTOCOL.md "Call audio"). Audio waiting to go
+ * to the Mac is capped at 200 ms: on a slow link old audio is dropped rather than letting the call lag behind.
  */
 class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, private val onReady: (Boolean) -> Unit,
                 private val onEnded: (String) -> Unit) {
@@ -27,6 +34,9 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
     private val server = ServerSocket(CallAudioHelper.PORT, 1, InetAddress.getLoopbackAddress()).apply { reuseAddress = true }
     @Volatile private var helper: DataOutputStream? = null
     @Volatile private var closed = false
+    private val outgoing = ArrayBlockingQueue<ByteArray>(10)
+    @Volatile private var encoder: OpusEncoder? = null
+    @Volatile private var decoder: OpusDecoder? = null
 
     val ready get() = helper != null
 
@@ -34,6 +44,9 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
         // The helper reads the token from Myna's folder in shared storage: the shell user can, other apps can't.
         context.getExternalFilesDir(null)?.let { File(it, CallAudioHelper.TOKEN_FILE).writeBytes(token) }
         Thread(::acceptLoop, "myna-call-audio").start()
+        Thread({
+            while (!closed) runCatching { outgoing.poll(500, TimeUnit.MILLISECONDS)?.let(toMac) }
+        }, "myna-call-audio-out").start()
     }
 
     private fun acceptLoop() {
@@ -60,7 +73,8 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
                 if (type < 0) break
                 val body = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
                 when (type) {
-                    AUDIO -> toMac(MuLaw.encode(body))
+                    // The call can end (and the encoder close) while a frame is on its way: skip that frame.
+                    AUDIO -> runCatching { encoder?.encode(body) { packet -> if (!outgoing.offer(packet)) { outgoing.poll(); outgoing.offer(packet) } } }
                     ENDED -> onEnded(String(body))
                 }
             }
@@ -72,11 +86,31 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
     }
 
     /** Starts carrying the call's audio; false if the helper isn't running. */
-    fun start() = send(START, ByteArray(0))
-    fun stop() = send(STOP, ByteArray(0))
+    @Synchronized
+    fun start(): Boolean {
+        if (helper == null) return false
+        closeCodecs()
+        encoder = OpusEncoder()
+        decoder = OpusDecoder()
+        outgoing.clear()
+        return send(START, ByteArray(0))
+    }
 
-    /** µ-law audio from the Mac's mic, into the call. */
-    fun fromMac(ulaw: ByteArray) { send(AUDIO, MuLaw.decode(ulaw)) }
+    @Synchronized
+    fun stop() {
+        send(STOP, ByteArray(0))
+        closeCodecs()
+    }
+
+    private fun closeCodecs() {
+        encoder?.close(); encoder = null
+        decoder?.close(); decoder = null
+    }
+
+    /** An Opus packet of the Mac's mic, into the call. */
+    fun fromMac(packet: ByteArray) {
+        runCatching { decoder?.decode(packet) { pcm -> send(AUDIO, pcm) } }
+    }
 
     private fun send(type: Int, body: ByteArray): Boolean {
         val out = helper ?: return false
@@ -85,6 +119,7 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
 
     fun close() {
         closed = true
+        synchronized(this) { closeCodecs() }
         runCatching { server.close() }
         helper?.let { runCatching { it.close() } }
     }
@@ -92,34 +127,83 @@ class CallAudio(context: Context, private val toMac: (ByteArray) -> Unit, privat
     companion object { private const val TAG = "MynaCallAudio" }
 }
 
-/** G.711 µ-law: 16-bit little-endian PCM ↔ one byte per sample, half the bytes for phone-call audio. */
-object MuLaw {
-    fun encode(pcm: ByteArray) = ByteArray(pcm.size / 2) { i ->
-        encodeSample((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8))
+/** Opus for call audio: 16 kHz mono PCM in 20 ms frames ↔ packets of about 40 bytes at 16 kbit/s. */
+class OpusEncoder {
+    private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).apply {
+        configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, CallAudioHelper.RATE, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, CALL_BITRATE)
+        }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        start()
     }
+    private val info = MediaCodec.BufferInfo()
+    private var pts = 0L
 
-    fun decode(ulaw: ByteArray) = ByteArray(ulaw.size * 2).also { out ->
-        for (i in ulaw.indices) {
-            val s = decodeSample(ulaw[i])
-            out[2 * i] = s.toByte()
-            out[2 * i + 1] = (s shr 8).toByte()
+    fun encode(pcm: ByteArray, packet: (ByteArray) -> Unit) {
+        val input = codec.dequeueInputBuffer(10_000)
+        if (input >= 0) {
+            codec.getInputBuffer(input)!!.apply { clear(); put(pcm) }
+            codec.queueInputBuffer(input, 0, pcm.size, pts, 0)
+            pts += 20_000
+        }
+        while (true) {
+            val output = codec.dequeueOutputBuffer(info, 0)
+            if (output < 0) break
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                packet(ByteArray(info.size).also { codec.getOutputBuffer(output)!!.apply { position(info.offset); get(it) } })
+            }
+            codec.releaseOutputBuffer(output, false)
         }
     }
 
-    fun encodeSample(sample: Int): Byte {
-        var x = sample
-        val sign = if (x < 0) { x = -x; 0x80 } else 0
-        x = minOf(x, 32635) + 0x84
-        var exponent = 7
-        var mask = 0x4000
-        while (x and mask == 0 && exponent > 0) { exponent--; mask = mask shr 1 }
-        val mantissa = (x shr (exponent + 3)) and 0x0f
-        return (sign or (exponent shl 4) or mantissa).inv().toByte()
+    fun close() { runCatching { codec.stop() }; codec.release() }
+}
+
+/** Opus packets from the Mac → 16 kHz mono PCM. Android's decoder may put out 48 kHz; that's brought down to 16. */
+class OpusDecoder {
+    private val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).apply {
+        val rate = CallAudioHelper.RATE
+        val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN)
+            .put("OpusHead".toByteArray()).put(1).put(1).putShort(0).putInt(rate).putShort(0).put(0)
+        configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, rate, 1).apply {
+            setByteBuffer("csd-0", head.flip() as ByteBuffer)
+            setByteBuffer("csd-1", ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).putLong(0).flip() as ByteBuffer) // pre-skip, ns
+            setByteBuffer("csd-2", ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).putLong(80_000_000).flip() as ByteBuffer) // seek pre-roll, ns
+        }, null, null, 0)
+        start()
+    }
+    private val info = MediaCodec.BufferInfo()
+    private var outRate = CallAudioHelper.RATE
+    private var pts = 0L
+
+    fun decode(packet: ByteArray, pcm: (ByteArray) -> Unit) {
+        val input = codec.dequeueInputBuffer(10_000)
+        if (input >= 0) {
+            codec.getInputBuffer(input)!!.apply { clear(); put(packet) }
+            codec.queueInputBuffer(input, 0, packet.size, pts, 0)
+            pts += 20_000
+        }
+        while (true) {
+            val output = codec.dequeueOutputBuffer(info, 0)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { outRate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE); continue }
+            if (output < 0) break
+            if (info.size > 0) {
+                val raw = ByteArray(info.size).also { codec.getOutputBuffer(output)!!.apply { position(info.offset); get(it) } }
+                pcm(if (outRate == CallAudioHelper.RATE) raw else downsample(raw, outRate / CallAudioHelper.RATE))
+            }
+            codec.releaseOutputBuffer(output, false)
+        }
     }
 
-    fun decodeSample(byte: Byte): Int {
-        val u = byte.toInt().inv() and 0xff
-        val x = (((u and 0x0f) shl 3) + 0x84 shl ((u shr 4) and 7)) - 0x84
-        return if (u and 0x80 != 0) -x else x
+    /** Averages each run of `by` samples: enough low-pass for a voice going from 48 to 16 kHz. */
+    private fun downsample(pcm: ByteArray, by: Int): ByteArray {
+        val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val out = ByteBuffer.allocate(samples.remaining() / by * 2).order(ByteOrder.LITTLE_ENDIAN)
+        while (samples.remaining() >= by) { var sum = 0; repeat(by) { sum += samples.get() }; out.putShort((sum / by).toShort()) }
+        return out.array()
     }
+
+    fun close() { runCatching { codec.stop() }; codec.release() }
 }
+
+/** Opus bitrate for calls, both ways: small enough for Bluetooth, still wideband speech. Same on the Mac. */
+const val CALL_BITRATE = 16_000
