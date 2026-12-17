@@ -51,6 +51,8 @@ final class VoiceAgent {
             }
             guard opened else { return }
             socket.resume()
+            // The agent stays silent, first message and all, until the client says hello.
+            send(["type": "conversation_initiation_client_data"], on: socket)
             receive(socket)
         }
     }
