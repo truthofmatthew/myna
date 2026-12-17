@@ -107,7 +107,7 @@ struct DialPadView: View {
                         calls.aiTalking ? calls.takeBack() : calls.handToAI()
                     }
                     .disabled(!calls.audioOn || !connected)
-                    .help(calls.audioOn ? "The agent from Settings › AI Agent talks to the other person; your mic is out of the call meanwhile"
+                    .help(calls.audioOn ? "The agent set up in Settings › AI Talk speaks to the other person; your mic is out of the call meanwhile"
                                         : "The AI needs the call's sound on the Mac")
                     if calls.aiTalking {
                         Toggle("Listen in", isOn: $calls.aiListening)
