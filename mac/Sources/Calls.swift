@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// The phone's call state and the buttons that control it. No audio: you talk on the phone.
+/// The phone's call state and the buttons that control it. No audio: you talk on the phone (or its speaker).
 final class Calls: ObservableObject {
     static let shared = Calls()
 
@@ -40,6 +40,12 @@ final class Calls: ObservableObject {
     }
 
     func answer() { send(["t": "call.answer", "speaker": speakerphone]) }
+
+    /// A keypad tone on the call, for menus like "press 1".
+    func tone(_ digit: Character) {
+        guard "0123456789*#".contains(digit) else { return }
+        send(["t": "call.dtmf", "digit": String(digit)])
+    }
     func end() { send(["t": "call.end"]) }
 
     func dial(_ number: String) {

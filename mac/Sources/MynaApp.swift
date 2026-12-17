@@ -36,6 +36,10 @@ struct MynaApp: App {
             SettingsView()
         }
         .windowResizability(.contentSize)
+        Window("Dial Pad", id: "dialpad") {
+            DialPadView()
+        }
+        .windowResizability(.contentSize)
         Window("Pair Phone", id: "pair") {
             PairView()
         }
@@ -103,6 +107,11 @@ private struct MenuContent: View {
         Divider()
         Button("Messages…") { MessagesWindow.show() }
             .keyboardShortcut("m")
+        Button("Dial Pad…") {
+            openWindow(id: "dialpad")
+            NSApp.activate()
+        }
+        .keyboardShortcut("d")
         Button("Pair Phone…") {
             openWindow(id: "pair")
             NSApp.activate()

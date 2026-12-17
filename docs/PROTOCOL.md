@@ -108,6 +108,7 @@ Mac → phone:
 - `{"t":"call.answer","speaker":true}`: answer the ringing call; with `speaker`, switch to the loudspeaker once it's connected.
 - `{"t":"call.end"}`: decline a ringing call, or hang up.
 - `{"t":"call.dial","number":"+98912…","speaker":true}`: place a call from the phone's default SIM; `speaker` as above.
+- `{"t":"call.dtmf","digit":"1"}`: play a keypad tone (`0`–`9`, `*`, `#`) on the connected call, for menus like "press 1". Needs the in-call service, like the speaker switch.
 - `{"t":"call.speaker","on":false}` (phone → Mac): whether the switch to the loudspeaker worked.
 - `{"t":"call.error","error":"…"}` (phone → Mac): a call permission is missing, or Android refused.
 

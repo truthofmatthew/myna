@@ -59,6 +59,11 @@ class Calls(private val context: Context, private val send: (JSONObject) -> Unit
             "call.end" -> if (allowed(Manifest.permission.ANSWER_PHONE_CALLS)) {
                 if (!telecom.endCall()) error("The phone didn't hang up. Try on the phone.")
             } else missing("hang up")
+            "call.dtmf" -> {
+                val digit = message.optString("digit").firstOrNull()?.takeIf { it in "0123456789*#" } ?: return
+                val call = InCall.active ?: return error(ONGOING_CALLS)
+                if (!call.tone(digit)) error("There's no connected call to send tones to.")
+            }
             "call.dial" -> {
                 val to = message.optString("number").filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
                 if (to.isEmpty()) return
@@ -90,10 +95,19 @@ class Calls(private val context: Context, private val send: (JSONObject) -> Unit
 
     @Suppress("DEPRECATION") // setSpeakerphoneOn: Telecom still follows it for cell calls on Samsung; the new API alone may not
     private fun speakerOn() {
+        if (last != TelephonyManager.CALL_STATE_OFFHOOK) return // the call already ended (refused, busy, hung up)
         InCall.active?.let { it.speaker(); return send(JSONObject().put("t", "call.speaker").put("on", true)) }
         audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { audio.setCommunicationDevice(it) }
         audio.isSpeakerphoneOn = true
-        send(JSONObject().put("t", "call.speaker").put("on", audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || audio.isSpeakerphoneOn))
+        val on = audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || audio.isSpeakerphoneOn
+        send(JSONObject().put("t", "call.speaker").put("on", on))
+        // Without the in-call service Telecom usually keeps the earpiece: say how to fix it.
+        if (!on) error(ONGOING_CALLS)
+    }
+
+    private companion object {
+        const val ONGOING_CALLS = "Myna can't reach the call. On a computer with adb, run once: " +
+            "adb shell appops set com.truthofmatthew.myna MANAGE_ONGOING_CALLS allow"
     }
 
     private fun missing(what: String) = error("Allow Myna to make and manage phone calls on the phone so the Mac can $what.")
