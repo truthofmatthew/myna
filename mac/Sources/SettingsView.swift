@@ -2,13 +2,26 @@ import ServiceManagement
 import SwiftUI
 
 /// Myna's settings in four tabs: General (texts and the menu's toggles), Calls, Find Ads, and AI Talk.
+/// Only the open tab is in the window, so the window fits it (a TabView takes the tallest tab's height for all of them).
 struct SettingsView: View {
+    private enum Tab: String, CaseIterable { case general = "General", calls = "Calls", findAds = "Find Ads", aiTalk = "AI Talk" }
+    @AppStorage("settingsTab") private var tab = Tab.general
+
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            CallSettings().tabItem { Label("Calls", systemImage: "phone") }
-            FindAdsSettings().tabItem { Label("Find Ads", systemImage: "text.magnifyingglass") }
-            AITalkSettings().tabItem { Label("AI Talk", systemImage: "waveform") }
+        VStack(spacing: 0) {
+            Picker("Settings", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 12)
+            switch tab {
+            case .general: GeneralSettings()
+            case .calls: CallSettings()
+            case .findAds: FindAdsSettings()
+            case .aiTalk: AITalkSettings()
+            }
         }
         .frame(width: 500)
     }
