@@ -14,6 +14,8 @@ final class CallAudio {
     private var running = false
     private var queued = 0         // frames waiting to play, on `queue`
     private var pending: [Int16] = [] // mic samples not sent yet, on the tap's thread
+    // For the log line at the end of each call (~/Library/Logs/Myna/call-audio.log).
+    private var received = 0, dropped = 0, receivedPeak: Int16 = 0, sent = 0
 
     static let frame = 320 // 20 ms at 16 kHz
 
@@ -70,6 +72,8 @@ final class CallAudio {
         engine.detach(player)
         try? engine.inputNode.setVoiceProcessingEnabled(false)
         queued = 0
+        log("call over. From the phone: \(received) frames, loudest \(receivedPeak), \(dropped) dropped. To the phone: \(sent) frames")
+        received = 0; dropped = 0; receivedPeak = 0; sent = 0
     }
 
     /// Mic audio, converted to 16 kHz mono and sent in 20 ms frames.
@@ -87,6 +91,7 @@ final class CallAudio {
         for i in 0..<Int(out.frameLength) { pending.append(Int16(max(-1, min(1, samples[i])) * 32767)) }
         while pending.count >= Self.frame {
             Hub.shared.sendCallAudio(Data(pending.prefix(Self.frame).map(MuLaw.encode)))
+            queue.async { self.sent += 1 }
             pending.removeFirst(Self.frame)
         }
     }
@@ -94,14 +99,30 @@ final class CallAudio {
     /// One frame of the far side, from the phone.
     func play(_ ulaw: Data) {
         queue.async { [self] in
+            guard running else { return }
+            received += 1
             // More than 300 ms behind (a slow link): drop frames to catch up rather than lag.
-            guard running, queued < 15, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(ulaw.count)) else { return }
+            guard queued < 15 else { dropped += 1; return }
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(ulaw.count)) else { return }
             buffer.frameLength = AVAudioFrameCount(ulaw.count)
             let samples = buffer.floatChannelData![0]
-            for (i, byte) in ulaw.enumerated() { samples[i] = Float(MuLaw.decode(byte)) / 32768 }
+            for (i, byte) in ulaw.enumerated() {
+                let s = MuLaw.decode(byte)
+                receivedPeak = max(receivedPeak, s == .min ? .max : abs(s))
+                samples[i] = Float(s) / 32768
+            }
             queued += 1
             player.scheduleBuffer(buffer) { [weak self] in self?.queue.async { self?.queued -= 1 } }
         }
+    }
+
+    private func log(_ line: String) {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Myna")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("call-audio.log")
+        let entry = Data("\(Date().formatted(.iso8601)) \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: url) { handle.seekToEndOfFile(); handle.write(entry); try? handle.close() }
+        else { try? entry.write(to: url) }
     }
 
     // MARK: Setting up the phone's helper

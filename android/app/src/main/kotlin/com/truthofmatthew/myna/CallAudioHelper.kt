@@ -91,8 +91,11 @@ object CallAudioHelper {
         private val track = audio.javaClass.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat::class.java)
             .invoke(audio, format(AudioFormat.CHANNEL_OUT_MONO)) as AudioTrack
         @Volatile private var running = true
-        private var played = 0L
-        private var peak = 0 // loudest sample sent into the call, for the log
+        // The Mac's audio arrives in uneven bursts: hold up to 500 ms and let the track take it at its own pace.
+        private val toCall = java.util.concurrent.ArrayBlockingQueue<ByteArray>(25)
+        // For the log line at the end of each call.
+        private var sent = 0L; private var sentPeak = 0; private var dropped = 0
+        private var heard = 0L; private var heardPeak = 0
 
         init {
             record.startRecording()
@@ -107,6 +110,8 @@ object CallAudioHelper {
                             if (n < 0) { ended(output, null); return@Thread } // the call is over
                             read += n
                         }
+                        heard += FRAME / 2
+                        heardPeak = maxOf(heardPeak, peak(frame))
                         synchronized(output) { output.write(AUDIO); output.writeShort(FRAME); output.write(frame); output.flush() }
                     }
                 } catch (e: Exception) {
@@ -115,20 +120,40 @@ object CallAudioHelper {
                     stop()
                 }
             }, "myna-call-down").start()
+            Thread({
+                try {
+                    while (running) {
+                        // After a gap, wait for 80 ms of audio so the next one doesn't come right away.
+                        while (running && toCall.size < 4) Thread.sleep(10)
+                        while (running) {
+                            val frame = toCall.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
+                            track.write(frame, 0, frame.size) // blocks: paces the queue to the call
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }, "myna-call-up").start()
         }
 
         fun play(pcm: ByteArray) {
             if (!running) return
-            for (i in 0 until pcm.size / 2) peak = maxOf(peak, Math.abs((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)))
-            played += pcm.size / 2
-            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
+            sent += pcm.size / 2
+            sentPeak = maxOf(sentPeak, peak(pcm))
+            if (!toCall.offer(pcm)) { toCall.poll(); toCall.offer(pcm); dropped++ } // too far behind: drop the oldest
+        }
+
+        private fun peak(pcm: ByteArray): Int {
+            var p = 0
+            for (i in 0 until pcm.size / 2) p = maxOf(p, Math.abs((pcm[2 * i].toInt() and 0xff) or (pcm[2 * i + 1].toInt() shl 8)))
+            return p
         }
 
         @Synchronized
         fun stop() {
             if (!running) return
             running = false
-            println("Myna call audio: call over, sent $played samples into it, loudest $peak")
+            println("Myna call audio: call over. Into the call: $sent samples, loudest $sentPeak, $dropped frames dropped. " +
+                "From the call: $heard samples, loudest $heardPeak")
             runCatching { record.stop() }; record.release()
             runCatching { track.stop() }; track.release()
         }
