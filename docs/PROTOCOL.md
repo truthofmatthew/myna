@@ -21,6 +21,14 @@ The phone's camera app opens the link, and the Myna app saves the pairing. Pair 
 
 The Mac advertises Bonjour service `_myna._tcp` with TXT record `id=<mac id>`. The phone looks for that service with `NsdManager`, picks the one with its saved id, and falls back to the saved `h:p`.
 
+## Bluetooth
+
+The phone tries Bluetooth first, then Wi-Fi; while the Mac wants the camera, it tries Wi-Fi first, because video doesn't fit through Bluetooth LE.
+
+- The Mac advertises a BLE service whose UUID is its id, with one readable characteristic, `ABDD3056-28FA-441D-A470-55A75A52553A` (Apple's L2CAP PSM characteristic), holding the PSM of an unencrypted L2CAP channel as a u16 little-endian.
+- The phone scans for its paired Mac's id, reads the PSM over GATT, and opens an insecure L2CAP channel to it. No Bluetooth pairing in Settings is needed.
+- The Mac pipes the channel into its phone listener on `127.0.0.1`, so everything from the handshake on is the same as over Wi-Fi.
+
 ## Handshake
 
 1. Phone → Mac: `MYNA` (4 bytes), version `1` (1 byte), 16 random bytes `pn`, then 11 zero bytes. 32 bytes in total.
@@ -47,6 +55,7 @@ Plaintext starts with a type byte:
 | 1 | message | UTF-8 JSON |
 | 2 | video | `[flags u8][pts µs u64][H.264 Annex B]`: flags bit 0 = key frame, bit 1 = config (SPS/PPS) |
 | 3 | audio | `[flags u8][pts µs u64][one Opus packet, 48 kHz mono, 20 ms]` |
+| 4 | deflated message | UTF-8 JSON in raw DEFLATE (RFC 1951, no zlib header). The phone sends messages over 1 KiB this way once the Mac has sent `caps` with `deflate`. |
 
 ## Messages
 
@@ -58,6 +67,7 @@ Phone → Mac:
 Mac → phone:
 
 - `{"t":"camera","on":true,"camera":"front"}`: start (or switch) the camera; `"camera":"back"` for the back camera. `{"t":"camera","on":false}` stops it.
+- `{"t":"caps","deflate":true}`: sent right after the phone's `hello`: the Mac reads type 4 frames. A phone that never gets it sends only type 1.
 - `{"t":"keyframe"}`: send a key frame now (a new viewer joined).
 - `{"t":"mic","on":true}` / `{"t":"mic","on":false}`.
 - `{"t":"ping"}`: every 10 s. The phone answers `{"t":"pong"}`. Either side drops the connection after 30 s of silence.

@@ -76,3 +76,14 @@ Calling from the Messages window works (confirmed by hand).
 ## Speakerphone for calls from the Mac (November 6, 2026)
 
 `AudioManager.setCommunicationDevice` and `setSpeakerphoneOn` during a cell call were ignored on Android 17: Telecom kept the earpiece. Only a service in the call may change a cell call's route. This phone has no CALL_COMPANION role, but a non-UI `InCallService` is bound for apps holding `MANAGE_ONGOING_CALLS` (the permission watch apps get). Granting it with `adb shell appops set com.truthofmatthew.myna MANAGE_ONGOING_CALLS allow` works: Telecom bound Myna's `InCall` service during a test call. Myna now uses `setAudioRoute(ROUTE_SPEAKER)` from that service, and a call placed from the Mac goes to speaker (confirmed by hand).
+
+## Bluetooth link (December 17, 2026)
+
+BLE L2CAP channel from the phone to the Mac, Bluetooth first and Wi-Fi as the fallback (docs/PROTOCOL.md, "Bluetooth"). Tested with the S24 FE and a MacBook Air, both release builds:
+
+- **Bluetooth only** (phone Wi-Fi off): connects in about 3 s and shows "Connected to … over Bluetooth". The mic streams over it.
+- **Bug found and fixed:** the Mac read the channel once per "bytes available" event, so the phone's side filled up ("Socket congestion" in its Bluetooth log) and nothing after the hello arrived. The Mac now drains the stream each time, and schedules it in the common run loop modes so an open menu doesn't stall it.
+- **Wi-Fi fallback:** with Myna's Bluetooth permission taken away, it connects over Wi-Fi.
+- **Camera:** on Bluetooth with Wi-Fi available, asking for video moves the phone to Wi-Fi (10.9 MB in 25 s), and the browser's stream carries on across the switch. With Wi-Fi off it tries Wi-Fi once, then streams over Bluetooth at about 190 kbit/s (choppy), without looping.
+- **Throughput:** about 30 KB/s from phone to Mac. A full load of 40,708 texts (10.2 MB of JSON) takes about 4.5 minutes; it happens after the Mac app starts, since the Mac keeps texts only in memory. Reconnects only fetch what changed.
+- **Compressed texts:** messages over 1 KiB now go as raw DEFLATE (frame type 4) once the Mac says it reads them. The same full load is 1.84 MB instead of 10.2 MB and takes about 65 s over Bluetooth instead of 4.5 minutes.

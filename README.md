@@ -4,7 +4,7 @@
 
 Your Android phone's texts, calls, camera and mic, on your Mac. Read and answer texts, take and place calls, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
 
-It's a menu-bar app for the Mac and an app for the phone, talking over your Wi-Fi (or the phone's hotspot) with an encrypted connection. No account, no server, no telemetry: nothing goes anywhere but between your two devices. It's like iPhone Mirroring's texts and calls for Android, minus the mirroring.
+It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth, your Wi-Fi or the phone's hotspot with an encrypted connection. No account, no server, no telemetry: nothing goes anywhere but between your two devices. It's like iPhone Mirroring's texts and calls for Android, minus the mirroring.
 
 <p align="center"><img src="docs/screenshots/messages.png" width="720" alt="Myna's Messages window: conversations on the left with unread dots and a Persian one aligned right to left, and a conversation with Sara Karimi on the right"></p>
 
@@ -52,7 +52,7 @@ The Mac screenshots use made-up texts: run the Mac app with `-demo messages` (or
 ## How it works
 
 - **Pairing.** The Mac shows a QR code; the phone's camera opens Myna with it. The code carries a random key that never leaves the two devices.
-- **The connection.** The phone finds the Mac over Bonjour (or looks for it on its own hotspot), and every message is encrypted with AES-256-GCM using keys derived from the pairing key. The wire format is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+- **The connection.** The phone reaches the Mac over Bluetooth first, so texts and calls keep working when the Wi-Fi drops. Otherwise it finds the Mac over Bonjour (or looks for it on its own hotspot); the camera always uses Wi-Fi when it can, because video doesn't fit through Bluetooth. Every message is encrypted with AES-256-GCM using keys derived from the pairing key. The wire format is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 - **Texts** come from the phone's SMS store, the same one Samsung Messages uses, so both apps always show the same conversations.
 - **On the phone, Myna works on the same store** whether or not it's the default SMS app, so switching between it and Samsung Messages loses nothing. Pins, stars, categories, drafts, schedules and Trash are Myna's own and stay in its private storage. RCS chat stays in Samsung Messages, because Android doesn't let other apps use it.
 - **Delete, mark read and block on the phone** are things only the default SMS app may do. If Myna is the default, it does them straight away. If not, Myna collects them into one batch; you tap a notification on the phone, Myna becomes the SMS app for a moment, applies the batch, and opens Default apps so you can hand the role back. With Samsung Messages, marking read usually skips all that: Myna presses "Mark as read" on Samsung Messages' own notification. This needs Notification access for Myna: search for "Notification access" in the phone's Settings.

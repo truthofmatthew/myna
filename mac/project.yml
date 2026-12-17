@@ -24,6 +24,7 @@ targets:
         CFBundleDisplayName: Myna
         NSLocalNetworkUsageDescription: Myna finds your phone on your Wi-Fi so its camera, mic, texts and calls reach this Mac.
         NSBonjourServices: [_myna._tcp]
+        NSBluetoothAlwaysUsageDescription: Myna keeps your phone connected over Bluetooth when Wi-Fi drops.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHumanReadableCopyright: ""

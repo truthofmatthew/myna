@@ -90,12 +90,15 @@ final class PhoneLink {
             else { return close() }
             greeted = true
             startPinging()
+            send(message: ["t": "caps", "deflate": true])
             onHello?(m["name"] as? String ?? "Phone")
             return
         }
         switch type {
-        case 1:
-            if let m = try? JSONSerialization.jsonObject(with: body) as? [String: Any] { onMessage?(m) }
+        case 1, 4:
+            // 4 is a message in raw DEFLATE, which Apple calls zlib.
+            let json = type == 1 ? Data(body) : (try? (Data(body) as NSData).decompressed(using: .zlib)) as Data?
+            if let json, let m = try? JSONSerialization.jsonObject(with: json) as? [String: Any] { onMessage?(m) }
         case 2, 3:
             guard body.count >= 9 else { return }
             let b = Data(body)
