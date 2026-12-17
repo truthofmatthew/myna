@@ -106,7 +106,8 @@ struct DialPadView: View {
                     Button(calls.aiTalking ? "Take the Call Back" : "Let the AI Talk") {
                         calls.aiTalking ? calls.takeBack() : calls.handToAI()
                     }
-                    .disabled(!calls.audioOn || !connected)
+                    // Not `connected`: a call you place stays "dialing" here (the phone only reports off-hook).
+                    .disabled(!calls.audioOn)
                     .help(calls.audioOn ? "The agent set up in Settings › AI Talk speaks to the other person; your mic is out of the call meanwhile"
                                         : "The AI needs the call's sound on the Mac")
                     if calls.aiTalking {
