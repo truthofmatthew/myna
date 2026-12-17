@@ -1,7 +1,7 @@
 import ServiceManagement
 import SwiftUI
 
-/// Myna's settings: how many texts to load, the Find Ads provider and key, call audio, and the menu's toggles.
+/// Myna's settings: how many texts to load, the Find Ads provider and key, call audio, the AI agent, and the menu's toggles.
 struct SettingsView: View {
     @AppStorage(Texts.limitKey) private var limit = 0
     @ObservedObject private var calls = Calls.shared
@@ -42,6 +42,15 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section {
+                AgentFields()
+            } header: {
+                Text("AI Agent")
+            } footer: {
+                Text("During a call on the Mac, the dial pad can hand the call to this agent: it hears the other person and answers in its own voice, while you listen in or take the call back. Make the agent in ElevenLabs and set its input and output audio to PCM 16000 Hz. While it talks, the other person's voice goes to ElevenLabs.")
+                    .foregroundStyle(.secondary)
+            }
+
             Section("General") {
                 Toggle("Speakerphone for calls from the Mac", isOn: $calls.speakerphone)
                 Toggle("Open at login", isOn: $openAtLogin)
@@ -54,6 +63,33 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Provider, API key and agent ID for the AI that can take over a call. The key is saved to the Keychain once typing stops.
+struct AgentFields: View {
+    @AppStorage("agentProvider") private var providerName = AgentProvider.elevenLabs.rawValue
+    @AppStorage("agentID") private var agentID = ""
+    @State private var key = ""
+
+    private var provider: AgentProvider { AgentProvider(rawValue: providerName) ?? .elevenLabs }
+
+    var body: some View {
+        Picker("Provider", selection: $providerName) {
+            ForEach(AgentProvider.allCases) { Text($0.rawValue).tag($0.rawValue) }
+        }
+        .task(id: providerName) { key = provider.key }
+        HStack {
+            SecureField("API key", text: $key)
+            Link("Get a key", destination: provider.keysPage)
+        }
+        .task(id: key) {
+            guard key != provider.key else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            provider.key = key
+        }
+        TextField("Agent ID", text: $agentID, prompt: Text("agent_…"))
     }
 }
 

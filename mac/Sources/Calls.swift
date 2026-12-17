@@ -19,6 +19,9 @@ final class Calls: ObservableObject {
     /// Recording this call; `lastRecording` is the file of the one that just ended.
     @Published private(set) var recording = false
     @Published private(set) var lastRecording: URL?
+    /// The AI agent from Settings is talking on this call for you; your mic is out of the call meanwhile.
+    @Published private(set) var aiTalking = false
+    private var agent: VoiceAgent?
 
     var who: String { name ?? number ?? "Unknown caller" }
 
@@ -72,6 +75,42 @@ final class Calls: ObservableObject {
         }
     }
 
+    /// Hear both sides on the Mac while the AI talks. Off leaves the Mac quiet until you take the call back.
+    var aiListening: Bool {
+        get { UserDefaults.standard.object(forKey: "aiListening") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "aiListening"); objectWillChange.send(); CallAudio.shared.setAgentHeard(newValue) }
+    }
+
+    /// Hands this call to the agent in Settings › AI Agent. Only while the call's sound is on the Mac.
+    func handToAI() {
+        let provider = AgentProvider(rawValue: UserDefaults.standard.string(forKey: "agentProvider") ?? "") ?? .elevenLabs
+        let id = (UserDefaults.standard.string(forKey: "agentID") ?? "").trimmingCharacters(in: .whitespaces)
+        let key = provider.key
+        guard audioOn, !aiTalking else { return }
+        guard !id.isEmpty, !key.isEmpty else { problem = "Add your \(provider.rawValue) API key and agent ID in Settings › AI Agent first."; return }
+        let agent = VoiceAgent()
+        agent.onEnd = { [weak self] why in
+            DispatchQueue.main.async {
+                guard let self, self.agent === agent else { return }
+                self.takeBack()
+                self.problem = "\(why) Your mic is back on the call."
+            }
+        }
+        self.agent = agent
+        CallAudio.shared.setAgent(agent, heard: aiListening)
+        agent.start(agentID: id, key: key)
+        aiTalking = true
+        problem = nil
+    }
+
+    /// Ends the agent's conversation and puts your mic back on the call.
+    func takeBack() {
+        agent?.stop()
+        agent = nil
+        CallAudio.shared.setAgent(nil, heard: true)
+        aiTalking = false
+    }
+
     /// You answered or dialed on the Mac, so you're probably not holding the phone: use its loudspeaker.
     var speakerphone: Bool {
         get { UserDefaults.standard.object(forKey: "callSpeaker") as? Bool ?? true }
@@ -112,6 +151,7 @@ final class Calls: ObservableObject {
     /// Answers, and opens the dial pad as the call window (from the menu, a notification or anywhere).
     private func endAudio() {
         if recording { lastRecording = CallAudio.shared.stopRecording(); recording = false }
+        if aiTalking { takeBack() }
         audioOn = false
         CallAudio.shared.stop()
     }

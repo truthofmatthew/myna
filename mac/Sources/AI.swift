@@ -26,27 +26,33 @@ enum AIProvider: String, CaseIterable, Identifiable {
         }
     }
 
-    /// API keys live in the login Keychain, never in settings.
     var key: String {
-        get {
-            var q = keychain
-            q[kSecReturnData as String] = true
-            var out: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return "" }
-            return String(decoding: d, as: UTF8.self)
-        }
-        nonmutating set {
-            SecItemDelete(keychain as CFDictionary)
-            let k = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !k.isEmpty else { return }
-            var q = keychain
-            q[kSecValueData as String] = Data(k.utf8)
-            SecItemAdd(q as CFDictionary, nil)
-        }
+        get { Keychain.key(rawValue) }
+        nonmutating set { Keychain.setKey(rawValue, newValue) }
+    }
+}
+
+/// API keys live in the login Keychain, never in settings: one item per provider under "Myna AI".
+enum Keychain {
+    static func key(_ account: String) -> String {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return "" }
+        return String(decoding: d, as: UTF8.self)
     }
 
-    private var keychain: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Myna AI", kSecAttrAccount as String: rawValue]
+    static func setKey(_ account: String, _ value: String) {
+        SecItemDelete(query(account) as CFDictionary)
+        let k = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { return }
+        var q = query(account)
+        q[kSecValueData as String] = Data(k.utf8)
+        SecItemAdd(q as CFDictionary, nil)
+    }
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Myna AI", kSecAttrAccount as String: account]
     }
 }
 

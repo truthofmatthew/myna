@@ -129,6 +129,16 @@ Messages:
 - `{"t":"call.audio.tune","bitrate":12000,"buffer":40}` (Mac → phone): the same settings changed during a call; the phone starts a new encoder (a 20 ms blip) and passes the buffer to the helper. About a second after the call goes off-hook the phone starts the helper and sends `{"t":"call.audio","on":true}`, and the Mac starts playing and capturing (with voice processing, so its speakers don't echo back). Without the helper it sends `call.error` and falls back to the loudspeaker if `speaker` was set.
 - `{"t":"call.audio","on":false}` (phone → Mac): the audio stopped during the call.
 
+### AI agent on a call
+
+The phone and the link don't change: this all happens on the Mac (`VoiceAgent.swift`, `CallAudio.swift`). With an ElevenLabs API key (Keychain, service "Myna AI", account "ElevenLabs") and agent ID in Settings › AI Agent, the dial pad's **Let the AI Talk** hands an active call to the agent:
+
+- The Mac asks `GET https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=…` with the `xi-api-key` header, then opens the returned `wss://` URL (ElevenLabs' Agents WebSocket).
+- The agent's first message, `conversation_initiation_metadata`, names its audio formats. Both must be `pcm_16000` (16 kHz 16-bit little-endian mono, the call's own rate, so nothing is resampled); otherwise the Mac hangs up on the agent and says to change them in the agent's settings.
+- Each decoded 20 ms of the far side goes up as `{"user_audio_chunk":"<base64 PCM>"}`. `audio` events' `audio_base_64` is queued, and each 20 ms of the Mac's mic sends 20 ms of it into the call instead of the mic (silence when the queue is empty), through the same Opus encoder. `interruption` empties the queue; `ping` gets `{"type":"pong","event_id":…}`.
+- **Listen in** plays both sides on the Mac meanwhile; off, the Mac stays quiet. A recording made meanwhile has the agent's voice where yours would be.
+- **Take the Call Back**, the call ending, or the socket closing (the agent hanging up, a refused key, a dropped connection) ends the conversation and puts the mic back on the call; the dial pad says why.
+
 ## Mac to Chrome
 
 The Mac app serves the streams on `http://127.0.0.1:8737` for the Chrome extension. It answers `403` to anything a web page could send: a `Host` other than `127.0.0.1:8737` or `localhost:8737`, an `Origin` that isn't `chrome-extension://…`, or a `Sec-Fetch-Site` other than `none`. The extension's own fetches carry no `Origin` and `Sec-Fetch-Site: none`.

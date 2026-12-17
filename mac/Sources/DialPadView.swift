@@ -101,6 +101,22 @@ struct DialPadView: View {
                 }
             }
 
+            if inCall {
+                HStack(spacing: 12) {
+                    Button(calls.aiTalking ? "Take the Call Back" : "Let the AI Talk") {
+                        calls.aiTalking ? calls.takeBack() : calls.handToAI()
+                    }
+                    .disabled(!calls.audioOn || !connected)
+                    .help(calls.audioOn ? "The agent from Settings › AI Agent talks to the other person; your mic is out of the call meanwhile"
+                                        : "The AI needs the call's sound on the Mac")
+                    if calls.aiTalking {
+                        Toggle("Listen in", isOn: $calls.aiListening)
+                            .toggleStyle(.checkbox)
+                            .help("Hear both sides here while the AI talks")
+                    }
+                }
+            }
+
             if calls.recording {
                 Label("Recording", systemImage: "circle.fill").font(.callout).foregroundStyle(.red)
             } else if let file = calls.lastRecording {
@@ -126,7 +142,7 @@ struct DialPadView: View {
         if hub.phoneName == nil { return "Phone not connected" }
         switch calls.state {
         case .dialing: return "Calling \(calls.who)…"
-        case .active: return "On a call with \(calls.who)"
+        case .active: return calls.aiTalking ? "The AI is talking with \(calls.who)" : "On a call with \(calls.who)"
         case .ringing: return "Incoming call: \(calls.who)"
         case .idle: return "Calls go out from your phone"
         }

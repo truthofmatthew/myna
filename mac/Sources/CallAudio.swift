@@ -24,6 +24,12 @@ final class CallAudio {
     private let recorderLock = NSLock()
     private var recorder: CallRecorder?   // guarded by recorderLock
     private var decoder: AVAudioConverter? // on `queue`
+    // An AI agent holding the call (Calls.handToAI): it hears the far side, and its speech goes out instead of the mic.
+    private let agentLock = NSLock()
+    private var agent: VoiceAgent?        // guarded by agentLock, like the two below
+    private var agentSpeech: [Float] = [] // the agent's speech not sent yet; the mic's pace sends it
+    private var agentHeard = true         // you hear both sides here while the agent talks
+    private let agentPlayer = AVAudioPlayerNode()
     // For the log line at the end of each call (~/Library/Logs/Myna/call-audio.log).
     private var received = 0, receivedBytes = 0, dropped = 0, receivedPeak: Float = 0, sent = 0, sentBytes = 0
 
@@ -71,6 +77,15 @@ final class CallAudio {
         }
     }
 
+    /// Hands the call to `agent`, or takes it back with nil. `heard` plays both sides here meanwhile.
+    func setAgent(_ agent: VoiceAgent?, heard: Bool) {
+        agent?.onSpeech = { [weak self] samples in self?.agentLock.withLock { self?.agentSpeech += samples } }
+        agent?.onInterrupt = { [weak self] in self?.agentLock.withLock { self?.agentSpeech.removeAll() } }
+        agentLock.withLock { self.agent = agent; agentSpeech.removeAll(); agentHeard = heard }
+    }
+
+    func setAgentHeard(_ heard: Bool) { agentLock.withLock { agentHeard = heard } }
+
     private func startEngine() throws {
         guard !running else { return }
         // Voice processing fails to initialize the output (-10875) unless the mixer and output exist first.
@@ -81,6 +96,8 @@ final class CallAudio {
         try input.setVoiceProcessingEnabled(echoCancelling)
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
+        engine.attach(agentPlayer)
+        engine.connect(agentPlayer, to: engine.mainMixerNode, format: format)
         let inFormat = input.outputFormat(forBus: 0)
         // Voice processing hands over several copies of the voice (7 on a MacBook Air), and the converter's
         // downmix turns them into silence: take the first channel and only resample it.
@@ -101,6 +118,7 @@ final class CallAudio {
         }
         try engine.start()
         player.play()
+        agentPlayer.play()
         running = true
     }
 
@@ -110,8 +128,10 @@ final class CallAudio {
         holding.removeAll()
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
+        agentPlayer.stop()
         engine.stop()
         engine.detach(player)
+        engine.detach(agentPlayer)
         try? engine.inputNode.setVoiceProcessingEnabled(false)
         queued = 0
         guard endOfCall else { return }
@@ -122,7 +142,8 @@ final class CallAudio {
         received = 0; receivedBytes = 0; dropped = 0; receivedPeak = 0; sent = 0; sentBytes = 0
     }
 
-    /// Mic audio, converted to 16 kHz mono and sent as one Opus packet per 20 ms.
+    /// Mic audio, converted to 16 kHz mono and sent as one Opus packet per 20 ms. While an agent holds the call,
+    /// each 20 ms of mic sends 20 ms of the agent's speech instead (silence when it has none).
     private func capture(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) {
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
         guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -136,7 +157,14 @@ final class CallAudio {
         guard let samples = out.floatChannelData?[0] else { return }
         pending.append(contentsOf: UnsafeBufferPointer(start: samples, count: Int(out.frameLength)))
         while pending.count >= Self.frame {
-            let frame = Array(pending.prefix(Self.frame))
+            let (speech, heard) = agentLock.withLock { () -> ([Float]?, Bool) in
+                guard agent != nil else { return (nil, false) }
+                let n = min(agentSpeech.count, Self.frame)
+                defer { agentSpeech.removeFirst(n) }
+                return (Array(agentSpeech.prefix(n)) + Array(repeating: 0, count: Self.frame - n), agentHeard)
+            }
+            if let speech, heard { queue.async { self.hear(speech) } }
+            let frame = speech ?? Array(pending.prefix(Self.frame))
             recorderLock.lock(); recorder?.addMine(frame); recorderLock.unlock()
             if let packet = encode(frame) {
                 Hub.shared.sendCallAudio(packet)
@@ -144,6 +172,14 @@ final class CallAudio {
             }
             pending.removeFirst(Self.frame)
         }
+    }
+
+    /// The agent's speech out of the Mac too, as it goes into the call. On `queue`.
+    private func hear(_ samples: [Float]) {
+        guard running, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        buffer.floatChannelData![0].update(from: samples, count: samples.count)
+        agentPlayer.scheduleBuffer(buffer)
     }
 
     private func encode(_ samples: [Float]) -> Data? {
@@ -187,7 +223,11 @@ final class CallAudio {
             guard buffer.frameLength > 0 else { return }
             let samples = buffer.floatChannelData![0]
             for i in 0..<Int(buffer.frameLength) { receivedPeak = max(receivedPeak, abs(samples[i])) }
-            recorderLock.lock(); recorder?.addTheirs(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))); recorderLock.unlock()
+            let voice = UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))
+            recorderLock.lock(); recorder?.addTheirs(voice); recorderLock.unlock()
+            let (agent, heard) = agentLock.withLock { (self.agent, agentHeard) }
+            agent?.send(voice)
+            if agent != nil && !heard { return }
             // After a gap, hold a few packets so the next late one doesn't cut in again (the delay buffer).
             if queued == 0 && holding.count + 1 < prefill { holding.append(buffer); return }
             for b in holding + [buffer] {
