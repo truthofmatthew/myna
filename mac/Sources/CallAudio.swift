@@ -36,6 +36,9 @@ final class CallAudio {
 
     private func startEngine() throws {
         guard !running else { return }
+        // Voice processing fails to initialize the output (-10875) unless the mixer and output exist first.
+        _ = engine.mainMixerNode
+        _ = engine.outputNode
         let input = engine.inputNode
         try input.setVoiceProcessingEnabled(true)
         engine.attach(player)
