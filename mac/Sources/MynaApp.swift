@@ -110,6 +110,7 @@ private struct MenuContent: View {
             Button("Set Up Call Audio…") { setUpCallAudio() }
         }
         Toggle("Speakerphone for Calls from Mac", isOn: Binding(get: { calls.speakerphone }, set: { calls.speakerphone = $0 }))
+        Toggle("Away: AI Answers Calls", isOn: Binding(get: { calls.away }, set: { calls.away = $0 }))
         Divider()
         Button("Messages…") { MessagesWindow.show() }
             .keyboardShortcut("m")

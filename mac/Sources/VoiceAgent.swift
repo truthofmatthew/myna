@@ -20,6 +20,12 @@ final class VoiceAgent {
     var onSpeech: ([Float]) -> Void = { _ in }
     var onInterrupt: () -> Void = {}
     var onEnd: (String) -> Void = { _ in }
+    /// What was said, as text: `fromAgent` false is the other person.
+    var onTranscript: (_ fromAgent: Bool, _ text: String) -> Void = { _, _ in }
+    /// A client tool the agent called (Settings › AI Talk's actions); `reply` sends the result back to it.
+    var onTool: (_ name: String, _ parameters: [String: Any], _ reply: @escaping (String, Bool) -> Void) -> Void = { _, _, reply in reply("Unknown tool", true) }
+    /// Sent right after hello as a contextual update: who's calling, and what the agent should know.
+    var context = ""
 
     private let lock = NSLock()
     private var socket: URLSessionWebSocketTask? // guarded by lock, like the two below
@@ -59,6 +65,7 @@ final class VoiceAgent {
             var hello: [String: Any] = ["type": "conversation_initiation_client_data"]
             if !agent.isEmpty { hello["conversation_config_override"] = ["agent": agent] }
             send(hello, on: socket)
+            if !context.isEmpty { send(["type": "contextual_update", "text": context], on: socket) }
             receive(socket)
         }
     }
@@ -122,6 +129,17 @@ final class VoiceAgent {
             })
         case "interruption":
             onInterrupt()
+        case "user_transcript":
+            if let t = (m["user_transcription_event"] as? [String: Any])?["user_transcript"] as? String, !t.isEmpty { onTranscript(false, t) }
+        case "agent_response":
+            if let t = (m["agent_response_event"] as? [String: Any])?["agent_response"] as? String, !t.isEmpty { onTranscript(true, t) }
+        case "client_tool_call":
+            guard let call = m["client_tool_call"] as? [String: Any], let id = call["tool_call_id"] as? String,
+                  let name = call["tool_name"] as? String else { return }
+            onTool(name, call["parameters"] as? [String: Any] ?? [:]) { [weak self] result, isError in
+                guard call["expects_response"] as? Bool != false else { return }
+                self?.send(["type": "client_tool_result", "tool_call_id": id, "result": result, "is_error": isError], on: socket)
+            }
         case "ping":
             send(["type": "pong", "event_id": (m["ping_event"] as? [String: Any])?["event_id"] ?? 0], on: socket)
         default: break

@@ -22,6 +22,9 @@ final class Calls: ObservableObject {
     /// The AI agent from Settings is talking on this call for you; your mic is out of the call meanwhile.
     @Published private(set) var aiTalking = false
     private var agent: VoiceAgent?
+    private var recordingURL: URL?
+    private var transcript: URL?     // the AI call's text, next to its recording
+    private var awayAnswered = false // this call was answered by away mode
 
     var who: String { name ?? number ?? "Unknown caller" }
 
@@ -66,7 +69,7 @@ final class Calls: ObservableObject {
             recording = false
         } else {
             do {
-                _ = try CallAudio.shared.startRecording(name: who)
+                recordingURL = try CallAudio.shared.startRecording(name: who)
                 recording = true
                 lastRecording = nil
             } catch {
@@ -81,27 +84,81 @@ final class Calls: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "aiListening"); objectWillChange.send(); CallAudio.shared.setAgentHeard(newValue) }
     }
 
-    /// Hands this call to the agent in Settings › AI Talk. Only while the call's sound is on the Mac.
+    private static func setting(_ key: String) -> String {
+        (UserDefaults.standard.string(forKey: key) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var agentProvider: AgentProvider { AgentProvider(rawValue: Self.setting("agentProvider")) ?? .elevenLabs }
+    private var agentReady: Bool { !Self.setting("agentID").isEmpty && !agentProvider.key.isEmpty }
+
+    /// Hands this call to the agent in Settings › AI Talk. Only while the call's sound is on the Mac. The call is
+    /// recorded from here on, with what both sides say written next to the recording as a .txt.
     func handToAI() {
-        let provider = AgentProvider(rawValue: UserDefaults.standard.string(forKey: "agentProvider") ?? "") ?? .elevenLabs
-        let id = (UserDefaults.standard.string(forKey: "agentID") ?? "").trimmingCharacters(in: .whitespaces)
-        let key = provider.key
         guard audioOn, !aiTalking else { return }
-        guard !id.isEmpty, !key.isEmpty else { problem = "Add your \(provider.rawValue) API key and agent ID in Settings › AI Talk first."; return }
+        guard agentReady else { problem = "Add your \(agentProvider.rawValue) API key and agent ID in Settings › AI Talk first."; return }
+        if !recording { toggleRecording() }
+        transcript = recordingURL?.deletingPathExtension().appendingPathExtension("txt")
+        let caller = number.map { name == nil ? $0 : "\(name!) (\($0))" } ?? who
+        note("The AI took over the call with \(caller).")
         let agent = VoiceAgent()
         agent.onEnd = { [weak self] why in
             DispatchQueue.main.async {
                 guard let self, self.agent === agent else { return }
                 self.takeBack()
-                self.problem = "\(why) Your mic is back on the call."
+                self.note(why)
+                // Away, nobody is at the Mac to take the call back: hang up rather than open the mic to an empty room.
+                if self.awayAnswered { self.end() } else { self.problem = "\(why) Your mic is back on the call." }
             }
         }
+        agent.onTranscript = { [weak self] fromAgent, text in
+            DispatchQueue.main.async { self?.note("\(fromAgent ? "AI" : caller): \(text)") }
+        }
+        agent.onTool = { [weak self] name, parameters, reply in
+            DispatchQueue.main.async {
+                AgentActions.run(name, parameters, caller: caller, note: { line in DispatchQueue.main.async { self?.note(line) } }, reply: reply)
+            }
+        }
+        let knowledge = Self.setting("agentKnowledge")
+        let clock = ISO8601DateFormatter()
+        clock.timeZone = .current // the default is UTC, and the agent should speak in local time
+        let now = clock.string(from: Date())
+        agent.context = "The caller is \(caller). It is now \(now) (\(TimeZone.current.identifier)); give calendar times with this UTC offset." + (knowledge.isEmpty ? "" : "\nWhat you know about Matthew:\n\(knowledge)")
         self.agent = agent
         CallAudio.shared.setAgent(agent, heard: aiListening)
-        let text = { (k: String) in (UserDefaults.standard.string(forKey: k) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        agent.start(agentID: id, key: key, firstMessage: text("agentFirstMessage"), prompt: text("agentPrompt"))
+        agent.start(agentID: Self.setting("agentID"), key: agentProvider.key,
+                    firstMessage: Self.setting("agentFirstMessage"), prompt: Self.setting("agentPrompt"))
         aiTalking = true
         problem = nil
+    }
+
+    /// One line of the AI call's transcript, with the time.
+    private func note(_ line: String) {
+        guard let transcript else { return }
+        let entry = Data("\(Date().formatted(date: .omitted, time: .standard))  \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: transcript) { handle.seekToEndOfFile(); handle.write(entry); try? handle.close() }
+        else { try? entry.write(to: transcript) }
+    }
+
+    /// How long a call rings before away mode answers it, so you can still pick up yourself.
+    var awaySeconds: Int {
+        get { UserDefaults.standard.object(forKey: "awaySeconds") as? Int ?? 10 }
+        set { UserDefaults.standard.set(newValue, forKey: "awaySeconds"); objectWillChange.send() }
+    }
+
+    /// Away mode, from the menu or Settings: incoming calls are answered here and handed to the AI.
+    var away: Bool {
+        get { UserDefaults.standard.bool(forKey: "away") }
+        set { UserDefaults.standard.set(newValue, forKey: "away"); objectWillChange.send() }
+    }
+
+    /// Answers a call still ringing after the away delay, if the AI can take it; the AI starts once its sound is on.
+    private func answerIfAway() {
+        let delay = max(awaySeconds, 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay)) { [self] in
+            guard away, state == .ringing, audioReady, macAudio, agentReady else { return }
+            awayAnswered = true
+            answer()
+        }
     }
 
     /// Ends the agent's conversation and puts your mic back on the call.
@@ -125,7 +182,8 @@ final class Calls: ObservableObject {
             let new = State(rawValue: m["state"] as? String ?? "") ?? .idle
             number = m["number"] as? String
             name = m["name"] as? String
-            if new == .ringing && state != .ringing { notifyRinging() }
+            if new == .ringing && state != .ringing { notifyRinging(); if away { answerIfAway() } }
+            if new == .idle { awayAnswered = false }
             if new != .ringing { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call"]) }
             state = new
             if new != .idle { problem = nil } else { endAudio() }
@@ -140,6 +198,7 @@ final class Calls: ObservableObject {
                     self?.problem = why
                     self?.audioOn = false
                 }
+                if awayAnswered { handToAI() }
             } else {
                 endAudio()
             }
@@ -153,6 +212,7 @@ final class Calls: ObservableObject {
     private func endAudio() {
         if recording { lastRecording = CallAudio.shared.stopRecording(); recording = false }
         if aiTalking { takeBack() }
+        transcript = nil
         audioOn = false
         CallAudio.shared.stop()
     }

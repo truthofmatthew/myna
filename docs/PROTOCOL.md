@@ -136,8 +136,15 @@ The phone and the link don't change: this all happens on the Mac (`VoiceAgent.sw
 - The Mac asks `GET https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=…` with the `xi-api-key` header, then opens the returned `wss://` URL (ElevenLabs' Agents WebSocket) and sends `{"type":"conversation_initiation_client_data"}`, without which the agent never speaks. The first message and instructions typed in Settings › AI Talk go in it as `conversation_config_override.agent.first_message` and `.prompt.prompt` (an empty one keeps the agent's own); the agent has to allow overriding both, or ElevenLabs closes the socket and the dial pad says why.
 - The agent's first message, `conversation_initiation_metadata`, names its audio formats. Both must be `pcm_16000` (16 kHz 16-bit little-endian mono, the call's own rate, so nothing is resampled); otherwise the Mac hangs up on the agent and says to change them in the agent's settings.
 - Each decoded 20 ms of the far side goes up as `{"user_audio_chunk":"<base64 PCM>"}`. `audio` events' `audio_base_64` is queued, and each 20 ms of the Mac's mic sends 20 ms of it into the call instead of the mic (silence when the queue is empty), through the same Opus encoder. `interruption` empties the queue; `ping` gets `{"type":"pong","event_id":…}`.
-- **Listen in** plays both sides on the Mac meanwhile; off, the Mac stays quiet. A recording made meanwhile has the agent's voice where yours would be.
+- Right after hello the Mac sends `{"type":"contextual_update","text":…}` with the caller's name and number, the local time with its UTC offset (so "tomorrow at 5" becomes a real date), and Settings › AI Talk's "What it knows".
+- **Listen in** plays both sides on the Mac meanwhile; off, the Mac stays quiet.
+- **Recording and transcript:** handing a call to the AI starts recording it (if it isn't already) to ~/Music/Myna Recordings, the agent's voice where yours would be. `user_transcript` and `agent_response` events, the actions below, and how it ended go into a `.txt` of the same name, one timed line each.
+- **Actions** are ElevenLabs client tools defined on the agent with these names; the Mac runs them (`AgentActions.swift`) and answers `client_tool_call` with `{"type":"client_tool_result","tool_call_id":…,"result":…,"is_error":…}`:
+  - `add_calendar_event` `{title, start (ISO 8601 with offset), minutes?, notes?}`: an event with an alert at its start in the default calendar (write-only calendar access, asked when the AI Talk tab opens).
+  - `take_message` `{message, callback_number?}`: a notification on the Mac and a line in the transcript.
+  - Hanging up is ElevenLabs' built-in `end_call` system tool, which closes the socket.
 - **Take the Call Back**, the call ending, or the socket closing (the agent hanging up, a refused key, a dropped connection) ends the conversation and puts the mic back on the call; the dial pad says why.
+- **Away** (menu bar or Settings › AI Talk): a call still ringing after the set delay (5, 10, 20 or 30 s) is answered on the Mac if call audio is ready and an agent is set, and handed to the AI once its sound is on. When the AI's conversation ends on an away call, the Mac hangs up instead of opening the mic.
 
 ## Mac to Chrome
 
