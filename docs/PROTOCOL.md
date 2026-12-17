@@ -131,9 +131,9 @@ Messages:
 
 ### AI agent on a call
 
-The phone and the link don't change: this all happens on the Mac (`VoiceAgent.swift`, `CallAudio.swift`). With an ElevenLabs API key (Keychain, service "Myna AI", account "ElevenLabs") and agent ID in Settings › AI Agent, the dial pad's **Let the AI Talk** hands an active call to the agent:
+The phone and the link don't change: this all happens on the Mac (`VoiceAgent.swift`, `CallAudio.swift`). With an ElevenLabs API key (Keychain, service "Myna AI", account "ElevenLabs") and agent ID in Settings › AI Talk, the dial pad's **Let the AI Talk** hands an active call to the agent:
 
-- The Mac asks `GET https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=…` with the `xi-api-key` header, then opens the returned `wss://` URL (ElevenLabs' Agents WebSocket) and sends `{"type":"conversation_initiation_client_data"}`, without which the agent never speaks.
+- The Mac asks `GET https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=…` with the `xi-api-key` header, then opens the returned `wss://` URL (ElevenLabs' Agents WebSocket) and sends `{"type":"conversation_initiation_client_data"}`, without which the agent never speaks. The first message and instructions typed in Settings › AI Talk go in it as `conversation_config_override.agent.first_message` and `.prompt.prompt` (an empty one keeps the agent's own); the agent has to allow overriding both, or ElevenLabs closes the socket and the dial pad says why.
 - The agent's first message, `conversation_initiation_metadata`, names its audio formats. Both must be `pcm_16000` (16 kHz 16-bit little-endian mono, the call's own rate, so nothing is resampled); otherwise the Mac hangs up on the agent and says to change them in the agent's settings.
 - Each decoded 20 ms of the far side goes up as `{"user_audio_chunk":"<base64 PCM>"}`. `audio` events' `audio_base_64` is queued, and each 20 ms of the Mac's mic sends 20 ms of it into the call instead of the mic (silence when the queue is empty), through the same Opus encoder. `interruption` empties the queue; `ping` gets `{"type":"pong","event_id":…}`.
 - **Listen in** plays both sides on the Mac meanwhile; off, the Mac stays quiet. A recording made meanwhile has the agent's voice where yours would be.

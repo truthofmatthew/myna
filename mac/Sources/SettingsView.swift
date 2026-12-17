@@ -1,11 +1,22 @@
 import ServiceManagement
 import SwiftUI
 
-/// Myna's settings: how many texts to load, the Find Ads provider and key, call audio, the AI agent, and the menu's toggles.
+/// Myna's settings in four tabs: General (texts and the menu's toggles), Calls, Find Ads, and AI Talk.
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            CallSettings().tabItem { Label("Calls", systemImage: "phone") }
+            FindAdsSettings().tabItem { Label("Find Ads", systemImage: "text.magnifyingglass") }
+            AITalkSettings().tabItem { Label("AI Talk", systemImage: "waveform") }
+        }
+        .frame(width: 500)
+    }
+}
+
+private struct GeneralSettings: View {
     @AppStorage(Texts.limitKey) private var limit = 0
     @ObservedObject private var calls = Calls.shared
-    @State private var aiError: String?
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -25,33 +36,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Find Ads") {
-                AIFields(error: $aiError)
-                if let aiError {
-                    Label(aiError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                }
-            }
-
-            Section {
-                Toggle("Hear and speak calls on the Mac", isOn: $calls.macAudio)
-                CallTuning(calls: calls).disabled(!calls.macAudio)
-            } header: {
-                Text("Calls")
-            } footer: {
-                Text("These change a call in progress too, so you can compare them while you talk; the dial pad has them during a call. Lower quality sends less over Bluetooth but sounds flatter. A shorter buffer answers quicker but breaks up more on a weak link.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                AgentFields()
-            } header: {
-                Text("AI Agent")
-            } footer: {
-                Text("During a call on the Mac, the dial pad can hand the call to this agent: it hears the other person and answers in its own voice, while you listen in or take the call back. Make the agent in ElevenLabs and set its input and output audio to PCM 16000 Hz. While it talks, the other person's voice goes to ElevenLabs.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("General") {
+            Section("Myna") {
                 Toggle("Speakerphone for calls from the Mac", isOn: $calls.speakerphone)
                 Toggle("Open at login", isOn: $openAtLogin)
                     .onChange(of: openAtLogin) {
@@ -61,7 +46,84 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CallSettings: View {
+    @ObservedObject private var calls = Calls.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Hear and speak calls on the Mac", isOn: $calls.macAudio)
+                CallTuning(calls: calls).disabled(!calls.macAudio)
+            } footer: {
+                Text("These change a call in progress too, so you can compare them while you talk; the dial pad has them during a call. Lower quality sends less over Bluetooth but sounds flatter. A shorter buffer answers quicker but breaks up more on a weak link.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct FindAdsSettings: View {
+    @State private var aiError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                AIFields(error: $aiError)
+                if let aiError {
+                    Label(aiError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("The model that sorts senders into ads and not ads. Ollama and LM Studio run on this Mac, so no texts leave it.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The agent that can take over a call, and what it says: its first words and its instructions.
+private struct AITalkSettings: View {
+    @ObservedObject private var calls = Calls.shared
+    @AppStorage("agentFirstMessage") private var firstMessage = ""
+    @AppStorage("agentPrompt") private var prompt = ""
+
+    var body: some View {
+        Form {
+            Section {
+                AgentFields()
+                Toggle("Listen in while the AI talks", isOn: $calls.aiListening)
+            } header: {
+                Text("Agent")
+            } footer: {
+                Text("During a call on the Mac, the dial pad's Let the AI Talk hands the call to this agent: it hears the other person and answers in its own voice until you take the call back. Make the agent in ElevenLabs with PCM 16000 Hz audio in and out. While it talks, the other person's voice goes to ElevenLabs.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("First thing it says") {
+                TextField("First message", text: $firstMessage, prompt: Text("The agent's own first message"), axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(2...4)
+            }
+
+            Section {
+                TextField("Instructions", text: $prompt, prompt: Text("The agent's own instructions"), axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(5...12)
+            } header: {
+                Text("How it behaves")
+            } footer: {
+                Text("Used for each call in place of what's set in ElevenLabs; leave one empty to keep the agent's own. The agent has to allow overriding its first message and system prompt (its Security tab in ElevenLabs).")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

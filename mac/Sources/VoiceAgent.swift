@@ -26,8 +26,9 @@ final class VoiceAgent {
     private var ready = false                     // the agent said hello and its audio formats suit the call
     private var ended = false
 
-    /// Gets a signed URL with the API key (so private agents work too), then opens the conversation.
-    func start(agentID: String, key: String) {
+    /// Gets a signed URL with the API key (so private agents work too), then opens the conversation. A non-empty
+    /// `firstMessage` or `prompt` replaces the agent's own for this conversation, if the agent allows overriding them.
+    func start(agentID: String, key: String, firstMessage: String, prompt: String) {
         Task {
             var url = URLComponents(string: "https://api.elevenlabs.io/v1/convai/conversation/get-signed-url")!
             url.queryItems = [URLQueryItem(name: "agent_id", value: agentID)]
@@ -52,7 +53,12 @@ final class VoiceAgent {
             guard opened else { return }
             socket.resume()
             // The agent stays silent, first message and all, until the client says hello.
-            send(["type": "conversation_initiation_client_data"], on: socket)
+            var agent: [String: Any] = [:]
+            if !firstMessage.isEmpty { agent["first_message"] = firstMessage }
+            if !prompt.isEmpty { agent["prompt"] = ["prompt": prompt] }
+            var hello: [String: Any] = ["type": "conversation_initiation_client_data"]
+            if !agent.isEmpty { hello["conversation_config_override"] = ["agent": agent] }
+            send(hello, on: socket)
             receive(socket)
         }
     }

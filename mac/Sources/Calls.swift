@@ -81,13 +81,13 @@ final class Calls: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "aiListening"); objectWillChange.send(); CallAudio.shared.setAgentHeard(newValue) }
     }
 
-    /// Hands this call to the agent in Settings › AI Agent. Only while the call's sound is on the Mac.
+    /// Hands this call to the agent in Settings › AI Talk. Only while the call's sound is on the Mac.
     func handToAI() {
         let provider = AgentProvider(rawValue: UserDefaults.standard.string(forKey: "agentProvider") ?? "") ?? .elevenLabs
         let id = (UserDefaults.standard.string(forKey: "agentID") ?? "").trimmingCharacters(in: .whitespaces)
         let key = provider.key
         guard audioOn, !aiTalking else { return }
-        guard !id.isEmpty, !key.isEmpty else { problem = "Add your \(provider.rawValue) API key and agent ID in Settings › AI Agent first."; return }
+        guard !id.isEmpty, !key.isEmpty else { problem = "Add your \(provider.rawValue) API key and agent ID in Settings › AI Talk first."; return }
         let agent = VoiceAgent()
         agent.onEnd = { [weak self] why in
             DispatchQueue.main.async {
@@ -98,7 +98,8 @@ final class Calls: ObservableObject {
         }
         self.agent = agent
         CallAudio.shared.setAgent(agent, heard: aiListening)
-        agent.start(agentID: id, key: key)
+        let text = { (k: String) in (UserDefaults.standard.string(forKey: k) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        agent.start(agentID: id, key: key, firstMessage: text("agentFirstMessage"), prompt: text("agentPrompt"))
         aiTalking = true
         problem = nil
     }
