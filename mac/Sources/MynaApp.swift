@@ -103,6 +103,11 @@ private struct MenuContent: View {
         case .idle: EmptyView()
         }
         if let problem = calls.problem { Text(problem) }
+        if calls.audioReady {
+            Toggle("Call Audio on Mac", isOn: Binding(get: { calls.macAudio }, set: { calls.macAudio = $0 }))
+        } else {
+            Button("Set Up Call Audio…") { setUpCallAudio() }
+        }
         Toggle("Speakerphone for Calls from Mac", isOn: Binding(get: { calls.speakerphone }, set: { calls.speakerphone = $0 }))
         Divider()
         Button("Messages…") { MessagesWindow.show() }
@@ -130,6 +135,20 @@ private struct MenuContent: View {
             NSApp.activate()
         }
         Button("Quit Myna") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+/// Runs adb in the background and shows what happened.
+private func setUpCallAudio() {
+    DispatchQueue.global(qos: .userInitiated).async {
+        let result = CallAudio.setUpPhone()
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Call Audio"
+            alert.informativeText = result
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 }
 

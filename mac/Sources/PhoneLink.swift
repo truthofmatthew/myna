@@ -7,6 +7,7 @@ final class PhoneLink {
     var onHello: ((String) -> Void)?
     var onMessage: (([String: Any]) -> Void)?
     var onMedia: ((_ type: UInt8, _ flags: UInt8, _ pts: UInt64, _ data: Data) -> Void)?
+    var onCallAudio: ((Data) -> Void)?
     var onClose: (() -> Void)?
 
     private let connection: NWConnection
@@ -104,9 +105,13 @@ final class PhoneLink {
             let b = Data(body)
             let pts = b.subdata(in: 1..<9).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self).bigEndian }
             onMedia?(type, b[0], pts, b.subdata(in: 9..<b.count))
+        case 5: onCallAudio?(Data(body))
         default: break
         }
     }
+
+    /// One frame of µ-law from the Mac's mic, into the phone call.
+    func send(callAudio: Data) { send(type: 5, body: callAudio) }
 
     private func startPinging() {
         let timer = DispatchSource.makeTimerSource(queue: queue)

@@ -34,6 +34,7 @@ class LinkService : Service() {
     private var mic: MicStream? = null
     private var texts: Texts? = null
     private var calls: Calls? = null
+    private var callAudio: CallAudio? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,11 +83,18 @@ class LinkService : Service() {
                     active = l
                     l.sendMessage(JSONObject().put("t", "hello").put("name", deviceName()).put("app", 1))
                     texts = Texts(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
-                    calls = Calls(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
+                    // Port busy (another Myna process) only costs call audio, not the connection.
+                    callAudio = runCatching {
+                        CallAudio(this, toMac = { runCatching { l.send(TYPE_CALL_AUDIO, it) } },
+                            onReady = { on -> runCatching { l.sendMessage(JSONObject().put("t", "call.audio.ready").put("on", on)) } },
+                            onEnded = { why -> calls?.audioEnded(why) })
+                    }.onFailure { Log.i(TAG, "call audio: $it") }.getOrNull()
+                    calls = Calls(this, callAudio) { runCatching { l.sendMessage(it) } }.also { it.start() }
                     setStatus("Connected to ${pairing.name}${if (l.bluetooth) " over Bluetooth" else ""}")
                     while (running) {
                         val (type, body) = l.receive()
                         if (type == TYPE_MESSAGE) handle(l, JSONObject(String(body)))
+                        else if (type == TYPE_CALL_AUDIO) callAudio?.fromMac(body)
                     }
                 }
             } catch (e: Exception) {
@@ -96,6 +104,7 @@ class LinkService : Service() {
                 active = null
                 texts?.stop(); texts = null
                 calls?.stop(); calls = null
+                callAudio?.close(); callAudio = null
                 stopMedia()
             }
             if (running) { setStatus("Waiting for ${Pairing.load(this)?.name ?: "your Mac"}"); Thread.sleep(2000) }

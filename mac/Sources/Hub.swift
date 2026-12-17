@@ -80,6 +80,7 @@ final class Hub: ObservableObject {
         link.onMedia = { [weak self] type, flags, pts, data in
             type == 2 ? self?.video(flags: flags, pts: pts, data: data) : self?.audio(pts: pts, data: data)
         }
+        link.onCallAudio = { CallAudio.shared.play($0) }
         link.onClose = { [weak self, weak link] in
             guard let self else { return }
             self.handshaking.removeAll { $0 === link }
@@ -89,6 +90,7 @@ final class Hub: ObservableObject {
             self.publish { $0.phoneName = nil }
             DispatchQueue.main.async {
                 Calls.shared.receive(["t": "call.state", "state": "idle"])
+                Calls.shared.receive(["t": "call.audio.ready", "on": false])
                 Texts.shared.receive(["t": "sms.stopped"])
             }
         }
@@ -234,6 +236,9 @@ final class Hub: ObservableObject {
         }
         drain()
     }
+
+    /// Mic audio for the call, from CallAudio's capture thread.
+    func sendCallAudio(_ ulaw: Data) { queue.async { self.phone?.send(callAudio: ulaw) } }
 
     /// Sends a message to the phone; false if no phone is connected. Call from the main thread.
     func sendToPhone(_ message: [String: Any]) -> Bool {

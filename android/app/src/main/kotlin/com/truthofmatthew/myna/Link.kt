@@ -23,6 +23,7 @@ const val TYPE_MESSAGE = 1
 const val TYPE_VIDEO = 2
 const val TYPE_AUDIO = 3
 const val TYPE_DEFLATED = 4
+const val TYPE_CALL_AUDIO = 5
 const val FLAG_KEY = 1
 const val FLAG_CONFIG = 2
 private const val MAX_FRAME = 4 shl 20

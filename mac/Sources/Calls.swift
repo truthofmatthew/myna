@@ -1,7 +1,8 @@
 import Foundation
 import UserNotifications
 
-/// The phone's call state and the buttons that control it. No audio: you talk on the phone (or its speaker).
+/// The phone's call state and the buttons that control it. With call audio set up, calls placed or answered here
+/// are heard and spoken on the Mac (CallAudio); without it you talk on the phone, or its loudspeaker.
 final class Calls: ObservableObject {
     static let shared = Calls()
 
@@ -11,8 +12,16 @@ final class Calls: ObservableObject {
     @Published private(set) var number: String?
     @Published private(set) var name: String?
     @Published private(set) var problem: String?
+    /// The phone's call audio helper is running, so this Mac can carry calls' sound.
+    @Published private(set) var audioReady = false
 
     var who: String { name ?? number ?? "Unknown caller" }
+
+    /// Hear and speak calls placed or answered here on the Mac, when the phone's helper is running.
+    var macAudio: Bool {
+        get { UserDefaults.standard.object(forKey: "callAudio") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "callAudio"); objectWillChange.send() }
+    }
 
     /// You answered or dialed on the Mac, so you're probably not holding the phone: use its loudspeaker.
     var speakerphone: Bool {
@@ -30,16 +39,24 @@ final class Calls: ObservableObject {
             if new == .ringing && state != .ringing { notifyRinging() }
             if new != .ringing { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call"]) }
             state = new
-            if new != .idle { problem = nil }
+            if new != .idle { problem = nil } else { CallAudio.shared.stop() }
         case "call.speaker":
             if m["on"] as? Bool == false { problem = "The phone didn't switch to speaker. Tap Speaker on the phone." }
+        case "call.audio.ready":
+            audioReady = m["on"] as? Bool ?? false
+        case "call.audio":
+            if m["on"] as? Bool == true {
+                CallAudio.shared.start { [weak self] why in self?.problem = why }
+            } else {
+                CallAudio.shared.stop()
+            }
         case "call.error":
             problem = m["error"] as? String
         default: break
         }
     }
 
-    func answer() { send(["t": "call.answer", "speaker": speakerphone]) }
+    func answer() { send(["t": "call.answer", "speaker": speakerphone, "audio": macAudio && audioReady]) }
 
     /// A keypad tone on the call, for menus like "press 1".
     func tone(_ digit: Character) {
@@ -51,7 +68,7 @@ final class Calls: ObservableObject {
     func dial(_ number: String) {
         let n = number.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
-        send(["t": "call.dial", "number": n, "speaker": speakerphone])
+        send(["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady])
     }
 
     private func send(_ m: [String: Any]) {

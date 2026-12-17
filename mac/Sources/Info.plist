@@ -32,5 +32,7 @@
 	<string></string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Myna finds your phone on your Wi-Fi so its camera, mic, texts and calls reach this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Myna sends your voice into phone calls you place or answer on this Mac.</string>
 </dict>
 </plist>

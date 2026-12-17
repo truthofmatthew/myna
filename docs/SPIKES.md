@@ -87,3 +87,12 @@ BLE L2CAP channel from the phone to the Mac, Bluetooth first and Wi-Fi as the fa
 - **Camera:** on Bluetooth with Wi-Fi available, asking for video moves the phone to Wi-Fi (10.9 MB in 25 s), and the browser's stream carries on across the switch. With Wi-Fi off it tries Wi-Fi once, then streams over Bluetooth at about 190 kbit/s (choppy), without looping.
 - **Throughput:** about 30 KB/s from phone to Mac. A full load of 40,708 texts (10.2 MB of JSON) takes about 4.5 minutes; it happens after the Mac app starts, since the Mac keeps texts only in memory. Reconnects only fetch what changed.
 - **Compressed texts:** messages over 1 KiB now go as raw DEFLATE (frame type 4) once the Mac says it reads them. The same full load is 1.84 MB instead of 10.2 MB and takes about 65 s over Bluetooth instead of 4.5 minutes.
+
+## Call audio on the Mac: third try, through adb's shell user (December 17, 2026)
+
+Apps can't touch cell call audio, but adb's shell user holds `CALL_AUDIO_INTERCEPTION`, `CAPTURE_AUDIO_OUTPUT`, `MODIFY_AUDIO_ROUTING` and `MODIFY_PHONE_STATE`. Android 13's `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack` need the first. `spikes/call-audio/Probe.java` runs as the shell user with `app_process` (like scrcpy's server) and tries them.
+
+- `isPstnCallAudioInterceptable()` is **true** on the S24 FE.
+- **Downlink works:** during a call to 162 placed from the Mac, the extraction record read the far side at speech level (RMS about 2,500, peaks up to 22,797) for the 5 s the announcement played, then -3 (`ERROR_INVALID_OPERATION`) once the call ended.
+- Not tested yet: uplink injection, which needs a person on the other end to say they hear it.
+- Built into Myna as `CallAudioHelper` (phone, shell user) and `CallAudio` (Mac), with **Set Up Call Audio…** in the menu running adb. The menu flow is tested: it starts the helper, the phone reports it ready, and the menu shows **Call Audio on Mac**.

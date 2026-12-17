@@ -25,6 +25,7 @@ targets:
         NSLocalNetworkUsageDescription: Myna finds your phone on your Wi-Fi so its camera, mic, texts and calls reach this Mac.
         NSBonjourServices: [_myna._tcp]
         NSBluetoothAlwaysUsageDescription: Myna keeps your phone connected over Bluetooth when Wi-Fi drops.
+        NSMicrophoneUsageDescription: Myna sends your voice into phone calls you place or answer on this Mac.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHumanReadableCopyright: ""
@@ -32,6 +33,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.truthofmatthew.Myna
         ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Sources/Myna.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 schemes:
   Myna:
