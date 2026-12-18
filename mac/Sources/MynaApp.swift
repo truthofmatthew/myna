@@ -36,6 +36,10 @@ struct MynaApp: App {
             SettingsView()
         }
         .windowResizability(.contentSize)
+        Window("Dial Pad", id: "dialpad") {
+            DialPadView()
+        }
+        .windowResizability(.contentSize)
         Window("Pair Phone", id: "pair") {
             PairView()
         }
@@ -61,6 +65,7 @@ private struct MenuIcon: View {
             .accessibilityLabel("Myna")
             .onAppear {
                 MessagesWindow.open = { openWindow(id: "messages") }
+                DialPadWindow.open = { openWindow(id: "dialpad") }
                 if Demo.on {
                     Texts.shared.selection = [Demo.scene == "codes" ? 4 : 1]
                     openWindow(id: ["about": "about", "pair": "pair", "settings": "settings"][Demo.scene] ?? "messages")
@@ -99,10 +104,18 @@ private struct MenuContent: View {
         case .idle: EmptyView()
         }
         if let problem = calls.problem { Text(problem) }
+        if calls.audioReady {
+            Toggle("Call Audio on Mac", isOn: Binding(get: { calls.macAudio }, set: { calls.macAudio = $0 }))
+        } else {
+            Button("Set Up Call Audio…") { setUpCallAudio() }
+        }
         Toggle("Speakerphone for Calls from Mac", isOn: Binding(get: { calls.speakerphone }, set: { calls.speakerphone = $0 }))
+        Toggle("Away: AI Answers Calls", isOn: Binding(get: { calls.away }, set: { calls.away = $0 }))
         Divider()
         Button("Messages…") { MessagesWindow.show() }
             .keyboardShortcut("m")
+        Button("Dial Pad…") { DialPadWindow.show() }
+        .keyboardShortcut("d")
         Button("Pair Phone…") {
             openWindow(id: "pair")
             NSApp.activate()
@@ -121,6 +134,20 @@ private struct MenuContent: View {
             NSApp.activate()
         }
         Button("Quit Myna") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+/// Runs adb in the background and shows what happened.
+private func setUpCallAudio() {
+    DispatchQueue.global(qos: .userInitiated).async {
+        let result = CallAudio.setUpPhone()
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Call Audio"
+            alert.informativeText = result
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 }
 

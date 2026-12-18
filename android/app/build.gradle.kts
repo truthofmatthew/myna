@@ -21,7 +21,7 @@ android {
     buildTypes.getByName("release") {
         isMinifyEnabled = true
         isShrinkResources = true
-        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
 
     // Release signing: local.properties (not in git) holds releaseKeystoreProperties=<path to keystore.properties>.

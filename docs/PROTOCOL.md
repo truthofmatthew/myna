@@ -56,6 +56,7 @@ Plaintext starts with a type byte:
 | 2 | video | `[flags u8][pts µs u64][H.264 Annex B]`: flags bit 0 = key frame, bit 1 = config (SPS/PPS) |
 | 3 | audio | `[flags u8][pts µs u64][one Opus packet, 48 kHz mono, 20 ms]` |
 | 4 | deflated message | UTF-8 JSON in raw DEFLATE (RFC 1951, no zlib header). The phone sends messages over 1 KiB this way once the Mac has sent `caps` with `deflate`. |
+| 5 | call audio | One Opus packet: 20 ms of the call, 16 kHz mono, at the `bitrate` the Mac picked (16 kbit/s is about 40 bytes). Phone → Mac the far side, Mac → phone the Mac's mic. |
 
 ## Messages
 
@@ -108,8 +109,42 @@ Mac → phone:
 - `{"t":"call.answer","speaker":true}`: answer the ringing call; with `speaker`, switch to the loudspeaker once it's connected.
 - `{"t":"call.end"}`: decline a ringing call, or hang up.
 - `{"t":"call.dial","number":"+98912…","speaker":true}`: place a call from the phone's default SIM; `speaker` as above.
+- `{"t":"call.dtmf","digit":"1"}`: play a keypad tone (`0`–`9`, `*`, `#`) on the connected call, for menus like "press 1". Needs the in-call service, like the speaker switch.
 - `{"t":"call.speaker","on":false}` (phone → Mac): whether the switch to the loudspeaker worked.
 - `{"t":"call.error","error":"…"}` (phone → Mac): a call permission is missing, or Android refused.
+
+## Call audio
+
+Apps can't touch a cell call's audio, but adb's shell user holds `CALL_AUDIO_INTERCEPTION`. So a helper, `CallAudioHelper` in the Android app, runs as the shell user: the Mac's **Set Up Call Audio…** starts it over adb with `app_process`, and it keeps running until the phone restarts.
+
+- Myna writes a random 32-byte token to its own folder in shared storage (`Android/data/com.truthofmatthew.myna/files/call-audio-token`), which the shell user can read and other apps can't, and listens on `127.0.0.1:47124`. The helper connects, sends the token, and Myna drops it if the token is wrong.
+- Between them, both ways: `[type u8][length u16][body]`. Myna → helper: 1 start, 2 stop, 3 audio (16 kHz 16-bit PCM), 5 tune; start and tune carry the delay buffer as a u16 count of 20 ms frames. Helper → Myna: 3 audio, 4 ended (body: why, may be empty).
+- On start the helper opens `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack`; Myna encodes and decodes Opus and passes it to and from the Mac as type 5 frames.
+- Delay stays bounded: each side keeps at most 200 ms of call audio waiting (Myna before the link, the helper before the call, the Mac before its speakers) and drops the oldest past that, so a slow link costs a gap rather than a growing lag.
+
+Messages:
+
+- `{"t":"call.audio.ready","on":true}` (phone → Mac): the helper is connected; `false` when it goes away.
+- `call.answer` and `call.dial` take `"audio":true` when the Mac wants to carry the call, `"bitrate"`: the Opus bitrate for both ways (16000, 12000 or 8000 from the Mac's Settings; the phone accepts 6000 to 32000), and `"buffer"`: the delay buffer in ms (40, 80 or 160), how much audio each side holds after a gap before playing.
+- `{"t":"call.audio.tune","bitrate":12000,"buffer":40}` (Mac → phone): the same settings changed during a call; the phone starts a new encoder (a 20 ms blip) and passes the buffer to the helper. About a second after the call goes off-hook the phone starts the helper and sends `{"t":"call.audio","on":true}`, and the Mac starts playing and capturing (with voice processing, so its speakers don't echo back). Without the helper it sends `call.error` and falls back to the loudspeaker if `speaker` was set.
+- `{"t":"call.audio","on":false}` (phone → Mac): the audio stopped during the call.
+
+### AI agent on a call
+
+The phone and the link don't change: this all happens on the Mac (`VoiceAgent.swift`, `CallAudio.swift`). With an ElevenLabs API key (Keychain, service "Myna AI", account "ElevenLabs") and agent ID in Settings › AI Talk, the dial pad's **Let the AI Talk** hands an active call to the agent:
+
+- The Mac asks `GET https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=…` with the `xi-api-key` header, then opens the returned `wss://` URL (ElevenLabs' Agents WebSocket) and sends `{"type":"conversation_initiation_client_data"}`, without which the agent never speaks. The first message and instructions typed in Settings › AI Talk go in it as `conversation_config_override.agent.first_message` and `.prompt.prompt` (an empty one keeps the agent's own); the agent has to allow overriding both, or ElevenLabs closes the socket and the dial pad says why.
+- The agent's first message, `conversation_initiation_metadata`, names its audio formats. Both must be `pcm_16000` (16 kHz 16-bit little-endian mono, the call's own rate, so nothing is resampled); otherwise the Mac hangs up on the agent and says to change them in the agent's settings.
+- Each decoded 20 ms of the far side goes up as `{"user_audio_chunk":"<base64 PCM>"}`. `audio` events' `audio_base_64` is queued, and each 20 ms of the Mac's mic sends 20 ms of it into the call instead of the mic (silence when the queue is empty), through the same Opus encoder. `interruption` empties the queue; `ping` gets `{"type":"pong","event_id":…}`.
+- Right after hello the Mac sends `{"type":"contextual_update","text":…}` with the caller's name and number, the local time with its UTC offset (so "tomorrow at 5" becomes a real date), and Settings › AI Talk's "What it knows".
+- **Listen in** plays both sides on the Mac meanwhile; off, the Mac stays quiet.
+- **Recording and transcript:** handing a call to the AI starts recording it (if it isn't already) to ~/Music/Myna Recordings, the agent's voice where yours would be. `user_transcript` and `agent_response` events, the actions below, and how it ended go into a `.txt` of the same name, one timed line each.
+- **Actions** are ElevenLabs client tools defined on the agent with these names; the Mac runs them (`AgentActions.swift`) and answers `client_tool_call` with `{"type":"client_tool_result","tool_call_id":…,"result":…,"is_error":…}`:
+  - `add_calendar_event` `{title, start (ISO 8601 with offset), minutes?, notes?}`: an event with an alert at its start in the default calendar (write-only calendar access, asked when the AI Talk tab opens).
+  - `take_message` `{message, callback_number?}`: a notification on the Mac and a line in the transcript.
+  - Hanging up is ElevenLabs' built-in `end_call` system tool, which closes the socket.
+- **Take the Call Back**, the call ending, or the socket closing (the agent hanging up, a refused key, a dropped connection) ends the conversation and puts the mic back on the call; the dial pad says why.
+- **Away** (menu bar or Settings › AI Talk): a call still ringing after the set delay (5, 10, 20 or 30 s) is answered on the Mac if call audio is ready and an agent is set, and handed to the AI once its sound is on. When the AI's conversation ends on an away call, the Mac hangs up instead of opening the mic.
 
 ## Mac to Chrome
 
