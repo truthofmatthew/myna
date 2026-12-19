@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 
 /** Pairing (from the QR link), permissions, and connect / disconnect. */
@@ -45,11 +46,23 @@ class MainActivity : Activity() {
             text = "Make Samsung Messages the SMS app again"
             setOnClickListener { BatchActivity.handBack(this@MainActivity) }
         }
+        val quiet = Switch(this).apply {
+            text = "Fold away the connection notification"
+            textSize = 16f
+            setPadding(0, pad, 0, 0)
+            isChecked = LinkService.quiet(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> LinkService.setQuiet(this@MainActivity, on) }
+        }
+        val quietHint = TextView(this).apply {
+            text = "Android needs it while Myna is connected. Folded, it has no status bar icon and sits at the bottom of the shade, where Send clipboard still is."
+            textSize = 13f
+            alpha = 0.7f
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad, pad, pad)
-            addView(check); addView(title); addView(status); addView(giveBack); addView(connect); addView(forget)
+            addView(check); addView(title); addView(status); addView(giveBack); addView(connect); addView(forget); addView(quiet); addView(quietHint)
         })
         handlePairing(intent)
         // Opening Myna means you want it connected; no need to tap Connect every time.

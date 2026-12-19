@@ -56,8 +56,8 @@ private struct GeneralSettings: View {
                 Text("Clipboard")
             } footer: {
                 Text(Clipboard.mayAsk
-                     ? "Text you copy here goes to the phone. macOS asks before Myna reads the clipboard: to stop asking, allow Myna under Paste in System Settings › Privacy & Security. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings."
-                     : "Text you copy here goes to the phone. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings.")
+                     ? "Text and pictures you copy here go to the phone. macOS asks before Myna reads the clipboard: to stop asking, allow Myna under Paste in System Settings › Privacy & Security. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings."
+                     : "Text and pictures you copy here go to the phone. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings.")
                     .foregroundStyle(.secondary)
             }
 

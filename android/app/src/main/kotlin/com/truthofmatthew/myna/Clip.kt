@@ -6,45 +6,78 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.service.quicksettings.TileService
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.core.content.IntentCompat
+import com.truthofmatthew.myna.ui.Files
 import org.json.JSONObject
+import java.io.File
 
 /**
  * The clipboard shared with the Mac. The Mac's copies land here on their own, but Android lets only the app in
  * front read the clipboard, so the way back is one tap: the text-selection menu, the share sheet, the tile or the notification.
  */
 object Clip {
-    // A clip has to fit in one Binder parcel on the phone.
+    // A text clip has to fit in one Binder parcel on the phone.
     private const val MAX_CHARS = 200_000
+    // An image goes as base64 in JSON, which has to fit a link frame (24 MB).
+    private const val MAX_IMAGE = 16 shl 20
+    /** The last clip that crossed, as its text or its image's Uri, so opening Myna doesn't send it again. */
     @Volatile private var last: String? = null
 
-    fun fromMac(context: Context, text: String) {
-        last = text
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mac", text))
+    fun fromMac(context: Context, message: JSONObject) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val image = message.optString("image")
+        if (image.isEmpty()) {
+            val text = message.optString("text")
+            last = text
+            clipboard.setPrimaryClip(ClipData.newPlainText("Mac", text))
+            return
+        }
+        val dir = File(context.cacheDir, "clip").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(message.optString("mime")) ?: "png"
+        // A new name each time, so an app that pasted the previous picture doesn't see it change.
+        val file = File(dir, "mac-${System.currentTimeMillis()}.$ext").apply { writeBytes(Base64.decode(image, Base64.DEFAULT)) }
+        val uri = Files.uri(context, file)
+        last = uri.toString()
+        clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Mac", uri))
     }
 
     /** Needs window focus when it reads the clipboard; the caller toasts the result. */
-    fun toMac(context: Context, text: CharSequence? = null, onlyIfNew: Boolean = false): String? {
-        val clip = text?.toString()
-            ?: context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }
-                ?.getItemAt(0)?.coerceToText(context)?.toString()
-        if (clip.isNullOrEmpty() || clip.length > MAX_CHARS) return if (onlyIfNew) null else "Nothing to send"
-        if (onlyIfNew && clip == last) return null
+    fun toMac(context: Context, text: CharSequence? = null, image: Uri? = null, onlyIfNew: Boolean = false): String? {
+        val resolver = context.contentResolver
+        val item = if (text == null && image == null)
+            context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) else null
+        val picture = image ?: item?.uri?.takeIf { resolver.getType(it)?.startsWith("image/") == true }
+        val clip = if (picture == null) (text ?: item?.coerceToText(context))?.toString() else null
+        val key = picture?.toString() ?: clip
+        if (key.isNullOrEmpty() || (clip != null && clip.length > MAX_CHARS)) return if (onlyIfNew) null else "Nothing to send"
+        if (onlyIfNew && key == last) return null
         if (!LinkService.connected) return if (onlyIfNew) null else "Your Mac isn't connected"
-        last = clip
-        Thread { LinkService.sendToMac(JSONObject().put("t", "clip").put("text", clip)) }.start()
-        return "Sent to your Mac"
+        val message = JSONObject().put("t", "clip")
+        if (picture != null) {
+            val bytes = runCatching { resolver.openInputStream(picture)!!.use { it.readBytes() } }.getOrNull()
+                ?: return if (onlyIfNew) null else "Couldn't read that picture"
+            if (bytes.size > MAX_IMAGE) return if (onlyIfNew) null else "That picture is over 16 MB"
+            message.put("image", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("mime", resolver.getType(picture))
+        } else message.put("text", clip)
+        last = key
+        Thread { LinkService.sendToMac(message) }.start()
+        return if (picture != null) "Picture sent to your Mac" else "Sent to your Mac"
     }
 }
 
-/** Invisible: sends the selected or shared text, or the clipboard when opened from the tile, then closes. */
+/** Invisible: sends the selected or shared text or picture, or the clipboard when opened from the tile, then closes. */
 class SendToMacActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || isFinishing) return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
-        Clip.toMac(this, text)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_SHORT).show() }
+        val image = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        Clip.toMac(this, text, image)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_SHORT).show() }
         finish()
     }
 }

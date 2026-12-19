@@ -22,7 +22,7 @@ final class PhoneLink {
     private var lastHeard = Date()
     private var pinger: DispatchSourceTimer?
 
-    static let maxFrame = 4 << 20
+    static let maxFrame = 24 << 20  // room for a clipboard image as base64 in JSON
 
     init(connection: NWConnection, pairingKey: Data, queue: DispatchQueue) {
         self.connection = connection
