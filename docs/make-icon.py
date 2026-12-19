@@ -1,5 +1,5 @@
 # Writes Myna's app icons from docs/icon-art.png (a 2048 px full-bleed square, made with Higgsfield):
-# the Mac app icon set, the Android launcher icons, docs/icon.png and docs/site's icon and favicon.
+# the Mac app icon set, the Android launcher icons, the Chrome extension's icons, docs/icon.png and docs/site's icon and favicon.
 # Run from the repo root with Pillow: python3 docs/make-icon.py
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -26,3 +26,5 @@ for density, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi
 mac(512).save("docs/icon.png")
 mac(512).save("docs/site/icon.png")
 mac(64).save("docs/site/favicon.png")
+for px in [16, 32, 48, 128]:
+    mac(px).save(f"chrome/icons/icon-{px}.png")
