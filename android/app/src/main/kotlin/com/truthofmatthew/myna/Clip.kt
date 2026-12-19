@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /**
  * The clipboard shared with the Mac. The Mac's copies land here on their own, but Android lets only the app in
- * front read the clipboard, so the way back is one tap: the text-selection menu, the share sheet or the tile.
+ * front read the clipboard, so the way back is one tap: the text-selection menu, the share sheet, the tile or the notification.
  */
 object Clip {
     // A clip has to fit in one Binder parcel on the phone.
