@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import com.truthofmatthew.myna.Batch
+import com.truthofmatthew.myna.Clip
 import com.truthofmatthew.myna.sms.Local
 import com.truthofmatthew.myna.sms.Notify
 import com.truthofmatthew.myna.sms.Phone
@@ -129,6 +130,12 @@ class MessagesActivity : ComponentActivity() {
     }
 
     override fun onPause() { super.onPause(); visibleThread = -1 }
+
+    // Opening Myna is a moment Android lets us read the clipboard: hand a new clip to the Mac.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) Clip.toMac(this, onlyIfNew = true)
+    }
 
     /** Notification taps, sms: links from other apps, and shares. */
     private fun route(intent: Intent?) {
