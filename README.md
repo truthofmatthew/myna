@@ -2,7 +2,7 @@
 
 # Myna
 
-Your Android phone's texts, calls, camera and mic, on your Mac. Read and answer texts, take and place calls, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
+Your Android phone's texts, calls, clipboard, camera and mic, on your Mac. Read and answer texts, take and place calls (or let an AI voice take them for you), copy on one device and paste on the other, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
 
 It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth, your Wi-Fi or the phone's hotspot with an encrypted connection. No account, no server, no telemetry: nothing goes anywhere but between your two devices. It's like iPhone Mirroring's texts and calls for Android, minus the mirroring.
 
@@ -19,6 +19,9 @@ It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth
 - **Find Ads.** Ollama or LM Studio on your Mac, or ChatGPT or Claude with your own key, sorts the senders you've never replied to into advertising or not. You see each one with a confidence and a reason, and block the ones you pick.
 - **Settings** (Myna menu › **Settings…**): how many texts to load, which AI Find Ads uses with its key and model, speakerphone for calls, and Open at Login. API keys go in the Keychain.
 - **Calls.** An incoming call shows on the Mac with **Answer** and **Decline**; hang up from the menu; call anyone from a conversation's phone button. For calls you answer or place from the Mac, the phone switches to its loudspeaker, so it can stay on the desk (after a one-time `adb` step; see For developers).
+- **Hear and speak calls on the Mac.** After a one-time USB step, call audio runs through the Mac's mic and speakers, with a dial pad, echo cancelling, adjustable quality and optional recording to ~/Music/Myna Recordings.
+- **AI Talk.** With an ElevenLabs agent, an AI voice can talk to the caller for you while you listen in, and hand the call back whenever you like. It records and transcribes what it handles, takes messages, adds calendar reminders, and in **Away** mode answers calls on its own. Give it notes in Settings › AI Talk so it knows what to say.
+- **Shared clipboard.** Text and pictures you copy on the Mac land on the phone's clipboard. Copy on the phone and send it back with one tap (see On the phone). Password-manager copies stay on the Mac, and Settings has a switch to turn it off.
 - **Camera and mic in Google Meet.** The Chrome (or Edge) extension adds **Myna Front Camera**, **Myna Back Camera** and **Myna Mic** to Meet's device list. The picture turns upright as you rotate the phone.
 - **One-time codes.** A text with a verification code gets a **Copy Code** button, and so does its notification; a text with two codes lets you pick one.
 - **Easier reading.** A "New messages" line shows where you stopped, a button jumps back to the newest text, links are clickable, and each conversation keeps its unsent draft.
@@ -36,6 +39,8 @@ It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth
 - **Undo, not "Are you sure?".** Deleting goes straight to Trash and blocking happens at once, each with an **Undo** button for a few seconds.
 - **Trash** keeps deleted messages for 30 days, one row per contact, so you can restore a whole conversation or a single text.
 - **Send as SMS only** (More settings) never sends picture messages: long texts go as several SMS parts and group texts go to each person separately.
+- **Send to Mac.** Android only lets the app on screen read the clipboard, so the phone sends with one tap: **Send to Mac** in the text-selection menu or the share sheet (text or a picture), the **Clipboard to Mac** Quick Settings tile, the **Send clipboard** button on Myna's notification, or just opening Myna.
+- **A quieter notification.** Android needs one while Myna is connected; the Mac connection screen can fold it away, with no status bar icon, to the bottom of the shade.
 - **Pairing** with the Mac ends on "Paired with" your Mac and a Done button.
 
 ## Screenshots
@@ -107,7 +112,8 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 
 ## Known limits
 
-- **Call audio stays on the phone.** The Mac controls calls; the phone's loudspeaker carries them. A USB Bluetooth adapter driven by BTstack could change that; see "Later" in [docs/PLAN.md](docs/PLAN.md).
+- **Call audio on the Mac needs a USB step** after each phone restart (Myna menu › **Set Up Call Audio…**). Without it, calls are controlled from the Mac but heard on the phone.
+- **Copying on the phone isn't automatic.** Android 10 and later don't let a background app read the clipboard, so phone-to-Mac takes one tap. Pictures are capped at 16 MB, and over Bluetooth a big one takes a while.
 - **One-time codes arrive late on the Mac** unless Myna is the phone's default SMS app: Android 17 hides texts containing one-time codes from other apps for three hours.
 - **Picture messages (MMS) aren't reliable yet.** Myna shows the picture messages already on the phone and has its own MMS sender, but on the test phone Android's MMS service couldn't get a mobile data connection, so sending failed. Until that's fixed, send pictures from Samsung Messages, or turn on **Send as SMS only**.
 - **No RCS chat.** Android only lets Google's and Samsung's own apps use it.
@@ -118,7 +124,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 
 ## Your data
 
-Texts, call details, camera and mic go only between your phone and your Mac, encrypted. On the Mac, the camera and mic are served on 127.0.0.1 to the browser extension; web pages are turned away. The Mac keeps texts in memory and the block list in its preferences; the pairing key is in the Keychain on the Mac and in Myna's private storage on the phone. On the phone, texts stay in the phone's own message store; Myna's extras (pins, stars, categories, drafts, quick responses, scheduled messages, blocked phrases and the texts they caught, and Trash for 30 days) stay in its private storage and go nowhere. The one exception is Find Ads with ChatGPT or Claude: each sender you never replied to goes to that provider as their number or name and their last three texts (each cut to 200 characters), and only when you press **Check Senders** or **Check Again**. With Ollama or LM Studio, nothing leaves your Mac.
+Texts, call details, camera and mic go only between your phone and your Mac, encrypted. On the Mac, the camera and mic are served on 127.0.0.1 to the browser extension; web pages are turned away. The Mac keeps texts in memory and the block list in its preferences; the pairing key is in the Keychain on the Mac and in Myna's private storage on the phone. On the phone, texts stay in the phone's own message store; Myna's extras (pins, stars, categories, drafts, quick responses, scheduled messages, blocked phrases and the texts they caught, and Trash for 30 days) stay in its private storage and go nowhere. Clipboard text and pictures also go only between the two. The exceptions are AI Talk, which streams the caller's voice to ElevenLabs while the AI handles a call, and Find Ads with ChatGPT or Claude: each sender you never replied to goes to that provider as their number or name and their last three texts (each cut to 200 characters), and only when you press **Check Senders** or **Check Again**. With Ollama or LM Studio, nothing leaves your Mac.
 
 ## License
 

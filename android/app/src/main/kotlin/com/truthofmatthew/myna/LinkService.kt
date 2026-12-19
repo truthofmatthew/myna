@@ -40,7 +40,7 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        startForeground(1, notification("Looking for your Mac"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+        startForeground(1, notification(if (running) status else "Looking for your Mac"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         if (!running) {
             running = true
@@ -136,7 +136,7 @@ class LinkService : Service() {
         if (t.startsWith("call.")) { calls?.handle(message); return }
         when (t) {
             "ping" -> l.sendMessage(JSONObject().put("t", "pong"))
-            "clip" -> Clip.fromMac(this, message.optString("text"))
+            "clip" -> Clip.fromMac(this, message)
             "caps" -> l.deflate = message.optBoolean("deflate")
             "camera" -> {
                 camera?.stop(); camera = null
@@ -229,14 +229,19 @@ class LinkService : Service() {
 
     private fun notification(text: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_LOW))
+        // A channel's importance can't change once it exists, so the quiet version is a channel of its own.
+        val channel = if (quiet(this)) CHANNEL_QUIET else CHANNEL
+        manager.createNotificationChannel(if (channel == CHANNEL) NotificationChannel(CHANNEL, "Connection to your Mac", NotificationManager.IMPORTANCE_LOW)
+            else NotificationChannel(CHANNEL_QUIET, "Connection to your Mac, folded", NotificationManager.IMPORTANCE_MIN))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, LinkService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
+        val clip = PendingIntent.getActivity(this, 2, Intent(this, SendToMacActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("Myna")
             .setContentText(text)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Send clipboard", clip).build())
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
             .setOngoing(true)
             .build()
@@ -247,6 +252,7 @@ class LinkService : Service() {
     companion object {
         private const val TAG = "MynaLink"
         private const val CHANNEL = "link"
+        private const val CHANNEL_QUIET = "link_quiet"
         private const val ACTION_STOP = "stop"
         @Volatile var status = "Stopped"
         @Volatile private var active: Link? = null
@@ -254,6 +260,13 @@ class LinkService : Service() {
         /** For parts of the app outside the connection loop; dropped if the Mac isn't connected. */
         fun sendToMac(message: JSONObject) { runCatching { active?.sendMessage(message) } }
         val connected get() = active != null
+
+        /** Android won't run the connection without a notification; quiet folds it away with no status bar icon. */
+        fun quiet(context: Context) = context.getSharedPreferences("link", Context.MODE_PRIVATE).getBoolean("quiet", false)
+        fun setQuiet(context: Context, on: Boolean) {
+            context.getSharedPreferences("link", Context.MODE_PRIVATE).edit().putBoolean("quiet", on).apply()
+            if (status != "Stopped") start(context)  // reposts the notification on the other channel
+        }
 
         fun start(context: Context) = context.startForegroundService(Intent(context, LinkService::class.java))
         fun stop(context: Context) = context.stopService(Intent(context, LinkService::class.java))

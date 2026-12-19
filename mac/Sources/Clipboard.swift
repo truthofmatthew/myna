@@ -1,11 +1,13 @@
 import AppKit
 
-/// Shares the clipboard with the phone: text copied on the Mac goes to it, and text the phone sends lands here.
+/// Shares the clipboard with the phone: text and pictures copied on the Mac go to it, and what the phone sends lands here.
 final class Clipboard {
     static let shared = Clipboard()
     static let syncKey = "clipboardSync"
-    // The phone's clipboard has to fit in one Binder parcel.
+    // A text clip has to fit in one Binder parcel on the phone.
     private static let maxChars = 200_000
+    // An image goes as base64 in JSON, which has to fit a link frame (PhoneLink.maxFrame).
+    private static let maxImage = 16 << 20
     private let pasteboard = NSPasteboard.general
     private var count = 0
     private var timer: Timer?
@@ -30,14 +32,30 @@ final class Clipboard {
               // Password managers mark what they copy as concealed.
               !(pasteboard.types ?? []).contains(.init("org.nspasteboard.ConcealedType")) else { return }
         if #available(macOS 15.4, *), pasteboard.accessBehavior == .alwaysDeny { return }
-        guard let text = pasteboard.string(forType: .string), !text.isEmpty, text.count <= Self.maxChars else { return }
-        _ = Hub.shared.sendToPhone(["t": "clip", "text": text])
+        if let text = pasteboard.string(forType: .string) {
+            guard !text.isEmpty, text.count <= Self.maxChars else { return }
+            _ = Hub.shared.sendToPhone(["t": "clip", "text": text])
+        } else if !(pasteboard.types ?? []).contains(.fileURL), let png = imagePNG(), png.count <= Self.maxImage {
+            // A copied file in Finder also carries its icon as an image: that one stays here.
+            _ = Hub.shared.sendToPhone(["t": "clip", "image": png.base64EncodedString(), "mime": "image/png"])
+        }
+    }
+
+    private func imagePNG() -> Data? {
+        if let png = pasteboard.data(forType: .png) { return png }
+        guard let tiff = pasteboard.data(forType: .tiff) else { return nil }
+        return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 
     func receive(_ m: [String: Any]) {
-        guard UserDefaults.standard.bool(forKey: Self.syncKey), let text = m["text"] as? String else { return }
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        guard UserDefaults.standard.bool(forKey: Self.syncKey) else { return }
+        if let text = m["text"] as? String {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        } else if let base64 = m["image"] as? String, let data = Data(base64Encoded: base64), let image = NSImage(data: data) {
+            pasteboard.clearContents()
+            pasteboard.writeObjects([image])
+        } else { return }
         count = pasteboard.changeCount  // ours, so check() doesn't send it back
     }
 }

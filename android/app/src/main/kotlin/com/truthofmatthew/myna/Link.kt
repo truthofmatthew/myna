@@ -26,7 +26,8 @@ const val TYPE_DEFLATED = 4
 const val TYPE_CALL_AUDIO = 5
 const val FLAG_KEY = 1
 const val FLAG_CONFIG = 2
-private const val MAX_FRAME = 4 shl 20
+// Room for a clipboard image (Clip.MAX_IMAGE) as base64 in JSON.
+private const val MAX_FRAME = 24 shl 20
 
 /** The Mac this phone is paired with, from the QR link (see docs/PROTOCOL.md). */
 data class Pairing(val id: String, val name: String, val host: String, val port: Int, val key: ByteArray) {

@@ -4,5 +4,6 @@
     <cache-path name="share" path="share/" />
     <cache-path name="camera" path="camera/" />
     <cache-path name="voice" path="voice/" />
+    <cache-path name="clip" path="clip/" />
     <files-path name="scheduled" path="scheduled/" />
 </paths>
