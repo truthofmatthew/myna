@@ -46,7 +46,7 @@ The phone tries Bluetooth first, then Wi-Fi; while the Mac wants the camera, it 
 
 - The nonce is 12 bytes: 4 zero bytes, then a u64 big-endian counter. The counter starts at 0 for each direction and goes up by one per frame. No associated data.
 - A frame that fails to decrypt closes the connection.
-- The largest allowed length is 4 MiB.
+- The largest allowed length is 24 MiB, room for a 16 MiB clipboard picture as base64.
 
 Plaintext starts with a type byte:
 
@@ -145,6 +145,13 @@ The phone and the link don't change: this all happens on the Mac (`VoiceAgent.sw
   - Hanging up is ElevenLabs' built-in `end_call` system tool, which closes the socket.
 - **Take the Call Back**, the call ending, or the socket closing (the agent hanging up, a refused key, a dropped connection) ends the conversation and puts the mic back on the call; the dial pad says why.
 - **Away** (menu bar or Settings › AI Talk): a call still ringing after the set delay (5, 10, 20 or 30 s) is answered on the Mac if call audio is ready and an agent is set, and handed to the AI once its sound is on. When the AI's conversation ends on an away call, the Mac hangs up instead of opening the mic.
+
+## Clipboard
+
+Both ways: `{"t":"clip","text":"…"}` or `{"t":"clip","image":"<base64>","mime":"image/png"}`. The receiver puts it on its clipboard; on the phone a picture is a file under the cache's `clip/` folder, offered through Myna's FileProvider.
+
+- **Mac → phone** is automatic: the Mac checks `NSPasteboard.changeCount` once a second, which never triggers macOS's paste prompt, and reads the clipboard only when it changed and sync is on (Settings › General). It skips `org.nspasteboard.ConcealedType` (password managers), and a picture when a file URL is on the clipboard (Finder copies carry the file's icon). Text over 200,000 characters or a picture over 16 MiB stays on the Mac. Writing what the phone sent updates the saved `changeCount`, so it doesn't go back.
+- **Phone → Mac** needs window focus, because Android 10 and later only let the focused app read the clipboard. `SendToMacActivity` is a transparent activity that reads in `onWindowFocusChanged`; it opens from `PROCESS_TEXT`, `SEND` (text or `image/*` in `EXTRA_STREAM`), the Quick Settings tile (`startActivityAndCollapse(PendingIntent)`), and the connection notification's **Send clipboard**. Opening Myna sends the clip too, if it isn't the last one that crossed.
 
 ## Mac to Chrome
 
