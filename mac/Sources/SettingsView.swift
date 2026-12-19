@@ -29,6 +29,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @AppStorage(Texts.limitKey) private var limit = 0
+    @AppStorage(Clipboard.syncKey) private var clipboardSync = true
     @ObservedObject private var calls = Calls.shared
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -46,6 +47,17 @@ private struct GeneralSettings: View {
                 Text("Texts")
             } footer: {
                 Text("Load all of them to find ad senders who haven't texted you in a while. A long history takes a minute or two when Myna starts; after that, a reconnect only fetches what changed.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Share the clipboard with the phone", isOn: $clipboardSync)
+            } header: {
+                Text("Clipboard")
+            } footer: {
+                Text(Clipboard.mayAsk
+                     ? "Text you copy here goes to the phone. macOS asks before Myna reads the clipboard: to stop asking, allow Myna under Paste in System Settings › Privacy & Security. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings."
+                     : "Text you copy here goes to the phone. From the phone, use Send to Mac in the text-selection menu or the share sheet, or the Clipboard to Mac tile in Quick Settings.")
                     .foregroundStyle(.secondary)
             }
 

@@ -136,6 +136,7 @@ class LinkService : Service() {
         if (t.startsWith("call.")) { calls?.handle(message); return }
         when (t) {
             "ping" -> l.sendMessage(JSONObject().put("t", "pong"))
+            "clip" -> Clip.fromMac(this, message.optString("text"))
             "caps" -> l.deflate = message.optBoolean("deflate")
             "camera" -> {
                 camera?.stop(); camera = null
@@ -252,6 +253,7 @@ class LinkService : Service() {
 
         /** For parts of the app outside the connection loop; dropped if the Mac isn't connected. */
         fun sendToMac(message: JSONObject) { runCatching { active?.sendMessage(message) } }
+        val connected get() = active != null
 
         fun start(context: Context) = context.startForegroundService(Intent(context, LinkService::class.java))
         fun stop(context: Context) = context.stopService(Intent(context, LinkService::class.java))
