@@ -348,9 +348,8 @@ private struct Bubble: View {
             VStack(alignment: message.mine ? .trailing : .leading, spacing: 4) {
                 Text(message.body.linked)
                     .textSelection(.enabled)
-                    // Leading follows the layout direction set below, so a Persian text starts at the right.
-                    .multilineTextAlignment(.leading)
-                    .environment(\.layoutDirection, message.body.isRightToLeft ? .rightToLeft : .leftToRight)
+                    // Not a right-to-left layoutDirection: macOS then sometimes draws selectable text mirrored.
+                    .multilineTextAlignment(message.body.isRightToLeft ? .trailing : .leading)
                     .tint(message.mine ? .white : .accentColor)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
