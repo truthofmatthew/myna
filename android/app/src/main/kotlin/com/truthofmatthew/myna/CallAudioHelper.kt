@@ -38,7 +38,7 @@ object CallAudioHelper {
     const val TUNE = 5 // body: u16 delay buffer in 20 ms frames (START carries the same)
 
     private const val SHELL = "com.android.shell"
-    private const val TOKEN_PATH = "/sdcard/Android/data/com.truthofmatthew.myna/files/$TOKEN_FILE"
+    private const val TOKEN_PATH = "/sdcard/Android/data/truth.build.myna/files/$TOKEN_FILE"
 
     @JvmStatic
     fun main(args: Array<String>) {

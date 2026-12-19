@@ -117,7 +117,7 @@ Mac → phone:
 
 Apps can't touch a cell call's audio, but adb's shell user holds `CALL_AUDIO_INTERCEPTION`. So a helper, `CallAudioHelper` in the Android app, runs as the shell user: the Mac's **Set Up Call Audio…** starts it over adb with `app_process`, and it keeps running until the phone restarts.
 
-- Myna writes a random 32-byte token to its own folder in shared storage (`Android/data/com.truthofmatthew.myna/files/call-audio-token`), which the shell user can read and other apps can't, and listens on `127.0.0.1:47124`. The helper connects, sends the token, and Myna drops it if the token is wrong.
+- Myna writes a random 32-byte token to its own folder in shared storage (`Android/data/truth.build.myna/files/call-audio-token`), which the shell user can read and other apps can't, and listens on `127.0.0.1:47124`. The helper connects, sends the token, and Myna drops it if the token is wrong.
 - Between them, both ways: `[type u8][length u16][body]`. Myna → helper: 1 start, 2 stop, 3 audio (16 kHz 16-bit PCM), 5 tune; start and tune carry the delay buffer as a u16 count of 20 ms frames. Helper → Myna: 3 audio, 4 ended (body: why, may be empty).
 - On start the helper opens `AudioManager.getCallDownlinkExtractionAudioRecord` and `getCallUplinkInjectionAudioTrack`; Myna encodes and decodes Opus and passes it to and from the Mac as type 5 frames.
 - Delay stays bounded: each side keeps at most 200 ms of call audio waiting (Myna before the link, the helper before the call, the Mac before its speakers) and drops the oldest past that, so a slow link costs a gap rather than a growing lag.
