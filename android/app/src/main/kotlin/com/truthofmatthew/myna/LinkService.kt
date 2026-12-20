@@ -43,6 +43,7 @@ class LinkService : Service() {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         startForeground(1, notification(if (running) status else "Looking for your Mac"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+        instance = this
         if (!running) {
             running = true
             Thread(::connectLoop, "myna-link").start()
@@ -51,6 +52,7 @@ class LinkService : Service() {
     }
 
     override fun onDestroy() {
+        instance = null
         running = false
         link?.close()
         stopMedia()
@@ -259,10 +261,11 @@ class LinkService : Service() {
         private const val CHANNEL_CLIP = "clip"
         private const val ACTION_STOP = "stop"
         @Volatile var status = "Stopped"
+        @Volatile private var instance: LinkService? = null
         @Volatile private var active: Link? = null
 
         /** For parts of the app outside the connection loop; dropped if the Mac isn't connected. */
-        fun sendToMac(message: JSONObject) { runCatching { active?.sendMessage(message) } }
+        fun sendToMac(message: JSONObject) = runCatching { active!!.sendMessage(message) }.isSuccess
         val connected get() = active != null
 
         /** Android won't run the connection without a notification; quiet posts it to a channel the person turns off. */
@@ -280,7 +283,7 @@ class LinkService : Service() {
         fun channel(context: Context): String {
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.deleteNotificationChannel("link_quiet")  // 0.3's folded channel, which Android kept showing
-            return if (quiet(context)) CHANNEL_HIDDEN.also {
+            return if (quiet(context) || (sentAway && hidden(context))) CHANNEL_HIDDEN.also {
                 manager.createNotificationChannel(NotificationChannel(it, "Connection to your Mac, hidden", NotificationManager.IMPORTANCE_MIN))
             } else CHANNEL.also {
                 manager.createNotificationChannel(NotificationChannel(it, "Connection to your Mac", NotificationManager.IMPORTANCE_LOW))
@@ -291,8 +294,23 @@ class LinkService : Service() {
         fun hidden(context: Context) =
             context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_HIDDEN)?.importance == NotificationManager.IMPORTANCE_NONE
 
-        private fun sendClip(context: Context) =
-            PendingIntent.getActivity(context, 2, Intent(context, SendToMacActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        private fun sendClip(context: Context) = PendingIntent.getActivity(context, 2,
+            Intent(context, SendToMacActivity::class.java).putExtra(SendToMacActivity.FROM_NOTIFICATION, true), PendingIntent.FLAG_IMMUTABLE)
+
+        /**
+         * After Send clipboard on the notification worked, the notification goes away until the Mac sends a copy or
+         * Myna is opened. Android won't let the connection run without it, so it moves to the hidden channel, which
+         * only disappears once the person has turned that channel off.
+         */
+        @Volatile private var sentAway = false
+        fun sentFromNotification(context: Context) = setSentAway(context, true)
+        fun showAgain(context: Context) = setSentAway(context, false)
+        private fun setSentAway(context: Context, on: Boolean) {
+            if (sentAway == on) return
+            sentAway = on
+            // Repost through the running service: starting it again from the background isn't allowed.
+            instance?.setStatus(status)
+        }
 
         /** With the connection notification hidden, a copy from the Mac says it's ready to paste, for a couple of minutes. */
         fun clipArrived(context: Context, preview: String) {

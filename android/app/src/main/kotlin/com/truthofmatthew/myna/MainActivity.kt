@@ -78,7 +78,7 @@ class MainActivity : Activity() {
         handlePairing(intent)
     }
 
-    override fun onResume() { super.onResume(); handler.post(refresh) }
+    override fun onResume() { super.onResume(); LinkService.showAgain(this); handler.post(refresh) }
     override fun onPause() { super.onPause(); handler.removeCallbacks(refresh) }
 
     private fun handlePairing(intent: Intent?) {
