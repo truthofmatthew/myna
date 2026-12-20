@@ -15,6 +15,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.widget.RemoteViews
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -231,11 +232,18 @@ class LinkService : Service() {
         val channel = channel(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, LinkService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        // Actions only show once a notification is expanded, so the collapsed view carries its own Send clipboard button.
+        val collapsed = RemoteViews(packageName, R.layout.notification_link).apply {
+            setTextViewText(R.id.status, text)
+            setOnClickPendingIntent(R.id.send, sendClip(this@LinkService))
+        }
         return Notification.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("Myna")
             .setContentText(text)
             .setContentIntent(open)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsed)
             .addAction(Notification.Action.Builder(null, "Send clipboard", sendClip(this)).build())
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
             .setOngoing(true)
@@ -286,17 +294,16 @@ class LinkService : Service() {
         private fun sendClip(context: Context) =
             PendingIntent.getActivity(context, 2, Intent(context, SendToMacActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
-        /** With the connection notification hidden, a copy from the Mac shows for a couple of minutes instead. */
+        /** With the connection notification hidden, a copy from the Mac says it's ready to paste, for a couple of minutes. */
         fun clipArrived(context: Context, preview: String) {
             if (!quiet(context)) return
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(CHANNEL_CLIP, "Clipboard from your Mac", NotificationManager.IMPORTANCE_LOW))
             manager.notify(3, Notification.Builder(context, CHANNEL_CLIP)
                 .setSmallIcon(R.drawable.ic_clip)
-                .setContentTitle("Copied from your Mac")
+                .setContentTitle("Copied from your Mac, ready to paste")
                 .setContentText(preview)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .addAction(Notification.Action.Builder(null, "Send clipboard", sendClip(context)).build())
                 .setTimeoutAfter(120_000)
                 .build())
         }
