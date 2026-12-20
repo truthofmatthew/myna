@@ -40,7 +40,7 @@ It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth
 - **Trash** keeps deleted messages for 30 days, one row per contact, so you can restore a whole conversation or a single text.
 - **Send as SMS only** (More settings) never sends picture messages: long texts go as several SMS parts and group texts go to each person separately.
 - **Send to Mac.** Android only lets the app on screen read the clipboard, so the phone sends with one tap: **Send to Mac** in the text-selection menu or the share sheet (text or a picture), the **Clipboard to Mac** Quick Settings tile, the **Send clipboard** button on Myna's notification, or just opening Myna.
-- **A quieter notification.** Android needs one while Myna is connected; the Mac connection screen can fold it away, with no status bar icon, to the bottom of the shade.
+- **Hide the notification.** Android needs one while Myna is connected. Turn on **Hide the connection notification** on the Mac connection screen, then switch off the channel Android opens; Myna stays connected, and a notification shows only when the Mac sends its clipboard.
 - **Pairing** with the Mac ends on "Paired with" your Mac and a Done button.
 
 ## Screenshots

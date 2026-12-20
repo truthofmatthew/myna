@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     private lateinit var connect: Button
     private lateinit var forget: Button
     private lateinit var giveBack: Button
+    private lateinit var quietHint: TextView
     private val handler = Handler(Looper.getMainLooper())
     /** Set by a fresh pairing; the screen shows a success step once that Mac connects. */
     private var justPaired = false
@@ -47,16 +48,19 @@ class MainActivity : Activity() {
             setOnClickListener { BatchActivity.handBack(this@MainActivity) }
         }
         val quiet = Switch(this).apply {
-            text = "Fold away the connection notification"
+            text = "Hide the connection notification"
             textSize = 16f
             setPadding(0, pad, 0, 0)
             isChecked = LinkService.quiet(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> LinkService.setQuiet(this@MainActivity, on) }
+            setOnCheckedChangeListener { _, on ->
+                LinkService.setQuiet(this@MainActivity, on)
+                if (on && !LinkService.hidden(this@MainActivity)) hideInSettings()
+            }
         }
-        val quietHint = TextView(this).apply {
-            text = "Android needs it while Myna is connected. Folded, it has no status bar icon and sits at the bottom of the shade, where Send clipboard still is."
+        quietHint = TextView(this).apply {
             textSize = 13f
             alpha = 0.7f
+            setOnClickListener { if (LinkService.quiet(this@MainActivity) && !LinkService.hidden(this@MainActivity)) hideInSettings() }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -87,6 +91,13 @@ class MainActivity : Activity() {
         start()
     }
 
+    /** Only the person can turn a running service's notification off, so open that one channel's switch for them. */
+    private fun hideInSettings() {
+        startActivity(Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, LinkService.channel(this)))
+    }
+
     private fun toggle() {
         if (LinkService.status == "Stopped" || LinkService.status == "Not paired") start() else LinkService.stop(this)
         handler.postDelayed({ render() }, 300)
@@ -106,6 +117,11 @@ class MainActivity : Activity() {
     private fun render() {
         // Left over from a batch: while Myna is the SMS app, Samsung Messages doesn't get texts.
         giveBack.visibility = if (Batch.temporary(this)) android.view.View.VISIBLE else android.view.View.GONE
+        quietHint.text = when {
+            !LinkService.quiet(this) -> "Android needs a notification while Myna is connected. You can turn it off; Myna stays connected."
+            !LinkService.hidden(this) -> "One more step: tap here and turn off “Connection to your Mac, hidden”. Only you can, and Myna stays connected."
+            else -> "Hidden. A notification shows only when your Mac sends you its clipboard. To send yours, use Send to Mac in the copy menu or the share sheet, or the Clipboard to Mac tile."
+        }
         val pairing = Pairing.load(this)
         if (pairing == null) {
             title.text = "Pair with your Mac"

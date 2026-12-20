@@ -10,18 +10,29 @@ final class Bluetooth: NSObject, CBPeripheralManagerDelegate {
 
     private var manager: CBPeripheralManager?
     private var bridges: [Bridge] = []
+    private var psm: CBL2CAPPSM?
 
     func start() {
         manager = CBPeripheralManager(delegate: self, queue: nil)
     }
 
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        // Bluetooth turning off drops the channel and service; publish them again when it's back.
-        if peripheral.state == .poweredOn { peripheral.publishL2CAPChannel(withEncryption: false) }
+        // Bluetooth turning off drops the channel and service; publish them again when it's back. A sleep and wake
+        // reports poweredOn again with the old channel still held, and publishing on top of it fails, so free it first.
+        guard peripheral.state == .poweredOn else { return }
+        if let psm { peripheral.unpublishL2CAPChannel(psm); self.psm = nil }
+        peripheral.publishL2CAPChannel(withEncryption: false)
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didPublishL2CAPChannel psm: CBL2CAPPSM, error: Error?) {
-        guard error == nil else { return }
+        guard error == nil else {
+            // Usually a channel another Myna left behind; macOS frees it once Bluetooth restarts. Keep trying.
+            NSLog("Myna Bluetooth: can't open a channel (%@); retrying", error!.localizedDescription)
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+                if peripheral.state == .poweredOn && self.psm == nil { peripheral.publishL2CAPChannel(withEncryption: false) }
+            }
+        }
+        self.psm = psm
         let psmValue = CBMutableCharacteristic(type: CBUUID(string: CBUUIDL2CAPPSMCharacteristicString), properties: .read,
                                                value: Data([UInt8(psm & 0xff), UInt8(psm >> 8)]), permissions: .readable)
         let service = CBMutableService(type: CBUUID(string: Pairing.macID), primary: true)
