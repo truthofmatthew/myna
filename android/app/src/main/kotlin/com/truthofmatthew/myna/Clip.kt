@@ -29,6 +29,7 @@ object Clip {
     @Volatile private var last: String? = null
 
     fun fromMac(context: Context, message: JSONObject) {
+        LinkService.showAgain(context)
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val image = message.optString("image")
         if (image.isEmpty()) {
@@ -48,7 +49,7 @@ object Clip {
     }
 
     /** Needs window focus when it reads the clipboard; the caller toasts the result. */
-    fun toMac(context: Context, text: CharSequence? = null, image: Uri? = null, onlyIfNew: Boolean = false): String? {
+    fun toMac(context: Context, text: CharSequence? = null, image: Uri? = null, onlyIfNew: Boolean = false, onSent: () -> Unit = {}): String? {
         val resolver = context.contentResolver
         val item = if (text == null && image == null)
             context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) else null
@@ -66,7 +67,7 @@ object Clip {
             message.put("image", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("mime", resolver.getType(picture))
         } else message.put("text", clip)
         last = key
-        Thread { LinkService.sendToMac(message) }.start()
+        Thread { if (LinkService.sendToMac(message)) onSent() }.start()
         return if (picture != null) "Picture sent to your Mac" else "Sent to your Mac"
     }
 }
@@ -78,9 +79,13 @@ class SendToMacActivity : Activity() {
         if (!hasFocus || isFinishing) return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
         val image = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-        Clip.toMac(this, text, image)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_SHORT).show() }
+        val app = applicationContext
+        val fromNotification = intent.getBooleanExtra(FROM_NOTIFICATION, false)
+        Clip.toMac(this, text, image) { if (fromNotification) LinkService.sentFromNotification(app) }?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
         finish()
     }
+
+    companion object { const val FROM_NOTIFICATION = "fromNotification" }
 }
 
 class ClipTile : TileService() {
