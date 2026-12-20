@@ -286,7 +286,7 @@ final class CallAudio {
     }
 
     /// Kills an old helper (not this shell, whose own command line matches), then starts one that outlives adb.
-    private static let launch = #"for p in $(pgrep -f CallAudioHelper); do [ "$p" != "$$" ] && kill $p; done; CLASSPATH=$(pm path truth.build.myna | head -1 | cut -d: -f2) setsid app_process / com.truthofmatthew.myna.CallAudioHelper </dev/null >/data/local/tmp/myna-call-audio.log 2>&1 &"#
+    private static let launch = #"for p in $(pgrep -f CallAudioHelper); do [ "$p" != "$$" ] && kill $p; done; CLASSPATH=$(pm path truth.made.myna | head -1 | cut -d: -f2) setsid app_process / com.truthofmatthew.myna.CallAudioHelper </dev/null >/data/local/tmp/myna-call-audio.log 2>&1 &"#
 
     private static func run(_ tool: String, _ args: [String]) -> String {
         let process = Process()

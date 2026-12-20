@@ -103,7 +103,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 - **Verify the downloads:** `shasum -a 256 -c SHA256SUMS.txt` against the file in the release.
 - **Skip Gatekeeper's prompt:** `xattr -dr com.apple.quarantine /Applications/Myna.app`. The Mac builds are ad-hoc signed with the hardened runtime, not notarized.
 - **Sideload with adb:** `adb install --user 0 Myna-android.apk`. `--user 0` keeps a second copy out of Samsung's Dual Apps and Secure Folder.
-- **Calls on speaker** need one permission only `adb` can give: `adb shell appops set truth.build.myna MANAGE_ONGOING_CALLS allow`.
+- **Calls on speaker** need one permission only `adb` can give: `adb shell appops set truth.made.myna MANAGE_ONGOING_CALLS allow`.
 - **Build it yourself:** you need Xcode 16 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), Android Studio (for its JDK and SDK) and `adb`.
   - Mac: in `mac/project.yml`, set `DEVELOPMENT_TEAM` and `PRODUCT_BUNDLE_IDENTIFIER` to your own, then run `mac/install.sh`. It builds a Release copy, puts it in `/Applications` and opens it.
   - Phone: in `android/`, run `./gradlew assembleDebug`, then `adb install --user 0 app/build/outputs/apk/debug/app-debug.apk`. The app is Kotlin with Jetpack Compose and Coil; `./gradlew testDebugUnitTest` runs the tests for the MMS encoder and code detection. Release builds are shrunk with R8 and signed only when `local.properties` has `releaseKeystoreProperties=<path to keystore.properties>`; they run noticeably smoother than debug builds. A self-built copy and the downloaded APK use different keys, so uninstall one before installing the other.

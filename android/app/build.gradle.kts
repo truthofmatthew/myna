@@ -10,11 +10,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "truth.build.myna"
+        applicationId = "truth.made.myna"
         minSdk = 31
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.3.1"
+        versionCode = 8
+        versionName = "0.3.2"
     }
     buildFeatures { compose = true }
     // R8 shrinks and optimizes release builds; Compose in particular runs far smoother optimized.
