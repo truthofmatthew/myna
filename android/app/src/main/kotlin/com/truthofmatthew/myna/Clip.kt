@@ -35,7 +35,7 @@ object Clip {
             val text = message.optString("text")
             last = text
             clipboard.setPrimaryClip(ClipData.newPlainText("Mac", text))
-            return
+            return LinkService.clipArrived(context, text.take(200))
         }
         val dir = File(context.cacheDir, "clip").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(message.optString("mime")) ?: "png"
@@ -44,6 +44,7 @@ object Clip {
         val uri = Files.uri(context, file)
         last = uri.toString()
         clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Mac", uri))
+        LinkService.clipArrived(context, "A picture")
     }
 
     /** Needs window focus when it reads the clipboard; the caller toasts the result. */
