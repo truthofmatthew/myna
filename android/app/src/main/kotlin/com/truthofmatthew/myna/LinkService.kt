@@ -44,8 +44,9 @@ class LinkService : Service() {
         startForeground(1, notification(if (running) status else "Looking for your Mac"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         instance = this
-        if (!running) {
+        if (running) wake() else {
             running = true
+            watch()
             Thread(::connectLoop, "myna-link").start()
         }
         return START_STICKY
@@ -54,9 +55,29 @@ class LinkService : Service() {
     override fun onDestroy() {
         instance = null
         running = false
+        wake()
+        runCatching { unregisterReceiver(screenOn) }
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifiUp) }
         link?.close()
         stopMedia()
         status = "Stopped"
+    }
+
+    // While the Mac is away each try costs six seconds of Bluetooth scanning, so the tries spread out to one every 30
+    // seconds. Turning on the screen or opening Myna tries at once; joining a Wi-Fi network starts the quick tries over.
+    private val pause = Object()
+    @Volatile private var failures = 0
+    private fun wake() = synchronized(pause) { pause.notifyAll() }
+    private val screenOn = object : android.content.BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) = wake() }
+    private val wifiUp = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) { failures = 0; wake() }
+    }
+    private fun watch() {
+        registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
+                android.net.NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiUp)
+        }
     }
 
     private fun connectLoop() {
@@ -84,6 +105,7 @@ class LinkService : Service() {
                 over.use { l ->
                     link = l
                     active = l
+                    failures = 0
                     l.sendMessage(JSONObject().put("t", "hello").put("name", deviceName()).put("app", 1))
                     texts = Texts(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
                     // Port busy (another Myna process) only costs call audio, not the connection.
@@ -110,7 +132,10 @@ class LinkService : Service() {
                 callAudio?.close(); callAudio = null
                 stopMedia()
             }
-            if (running) { setStatus("Waiting for ${Pairing.load(this)?.name ?: "your Mac"}"); Thread.sleep(2000) }
+            if (running) {
+                setStatus("Waiting for ${Pairing.load(this)?.name ?: "your Mac"}")
+                synchronized(pause) { if (running) pause.wait(minOf(30_000L, 2_000L shl minOf(failures++, 4))) }
+            }
         }
     }
 
@@ -325,6 +350,9 @@ class LinkService : Service() {
                 .setTimeoutAfter(120_000)
                 .build())
         }
+
+        /** Myna is on screen: look for the Mac now rather than at the next try. */
+        fun wake() { instance?.wake() }
 
         fun start(context: Context) = context.startForegroundService(Intent(context, LinkService::class.java))
         fun stop(context: Context) = context.stopService(Intent(context, LinkService::class.java))

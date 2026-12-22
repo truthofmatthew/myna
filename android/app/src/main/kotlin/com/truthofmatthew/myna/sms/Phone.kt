@@ -58,7 +58,6 @@ fun replySub(messages: List<Message>, sims: List<Sim>): Int {
 
 /** Reads and writes the phone's own SMS and MMS store, the one Samsung Messages uses too. */
 object Phone {
-    private val names = HashMap<String, Contact>()
 
     // RoleManager, not Telephony.Sms.getDefaultSmsPackage: on One UI the latter can return null while Myna holds the role.
     fun isDefault(context: Context) = context.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_SMS)
@@ -234,17 +233,28 @@ object Phone {
      */
     fun contact(context: Context, address: String): Contact? {
         if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
-        val index = synchronized(names) {
-            if (!indexed) { allContacts(context).forEach { c -> key(c.number)?.let { names.putIfAbsent(it, c) } }; indexed = true }
-            names
-        }
-        return key(address)?.let { index[it] }
+        val names = index ?: synchronized(this) { index ?: readIndex(context).also { index = it; watchContacts(context.applicationContext) } }
+        return key(address)?.let { names[it] }
     }
+
+    @Volatile private var index: Map<String, Contact>? = null
+    private fun readIndex(context: Context) = HashMap<String, Contact>().apply { allContacts(context).forEach { c -> key(c.number)?.let { putIfAbsent(it, c) } } }
+
+    /** Reads the address book again in the background when it changes, so a new name shows up and no screen waits for it. */
+    private fun watchContacts(app: Context) {
+        if (watching) return
+        watching = true
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val refresh = Runnable { Thread { runCatching { index = readIndex(app); Local.changed() } }.start() }
+        app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, object : android.database.ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) { handler.removeCallbacks(refresh); handler.postDelayed(refresh, 2000) }
+        })
+    }
+    private var watching = false
 
     private fun key(number: String): String? = number.filter(Char::isDigit).takeLast(9).takeIf { it.length >= 5 }
 
-    private var indexed = false
-    fun forgetNames() = synchronized(names) { names.clear(); indexed = false }
+    fun forgetNames() { index = null }
 
     fun name(context: Context, address: String) = contact(context, address)?.name ?: address
 
@@ -276,7 +286,7 @@ object Phone {
 
     /** [replySub] for the conversation with [addresses], for senders that don't show a SIM picker. */
     fun replySub(context: Context, addresses: List<String>): Int =
-        if (addresses.isEmpty()) -1 else replySub(messages(context, threadFor(context, addresses), limit = 50), sims(context))
+        if (addresses.isEmpty()) -1 else replySub(messages(context, threadFor(context, addresses), limit = 50, addresses), sims(context))
 
     fun same(a: String, b: String) = PhoneNumberUtils.areSamePhoneNumber(a, b, "") || a == b
 }

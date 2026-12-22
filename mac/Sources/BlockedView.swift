@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The block list: the phone's system list as of the last batch, plus changes waiting for the phone.
 struct BlockedView: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
     @Environment(\.dismiss) private var dismiss
     @State private var number = ""
     @State private var selection: String?

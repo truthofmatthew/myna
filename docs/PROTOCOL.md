@@ -89,7 +89,7 @@ Phone → Mac:
 
 - `{"t":"sms.list","messages":[…],"total":40708,"done":false}`: answer to `sms.sync`: the newest 1,000 texts, newest first. It replaces the Mac's list.
 - `{"t":"sms.more","messages":[…],"total":40708,"done":false}`: the rest of the history after `sms.list`, 1,000 texts per message, newest first. The Mac adds these without notifying. `total` is how many texts the phone will send in all; `done` is true on the last page.
-- `{"t":"sms.state","ids":[…],"unread":[…],"new":12}`: answer to `sms.sync` with `since`: the ids of the newest `limit` texts still on the phone, which received ones are unread, and how many newer texts follow. The Mac drops texts not in `ids`.
+- `{"t":"sms.state","ids":[…],"unread":[…],"names":{"+98912…":"Sara"},"new":12}`: answer to `sms.sync` with `since`: the ids of the newest `limit` texts still on the phone, which received ones are unread, what the senders are called in the contacts now, and how many newer texts follow. The Mac drops texts not in `ids`.
 - `{"t":"sms.new","messages":[…]}`: messages that appeared since the last list, received or sent (including ones typed on the phone).
 - `{"t":"sms.sent","ref":"<uuid>","ok":true}`: the carrier accepted (or refused) a text the Mac asked to send.
 - `{"t":"sms.read.done","ids":[…],"ok":false}`: no notification to press; the Mac adds the ids to its next batch.

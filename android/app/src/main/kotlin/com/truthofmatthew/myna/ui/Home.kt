@@ -131,7 +131,7 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
     var more by remember { mutableStateOf(false) }
 
     // Which SIM each conversation last used, read in the background and only on a phone with two SIMs.
-    val simOf = live(emptyMap<Long, Int>(), data.sims.size) { if (data.sims.size > 1) simMap(this) else emptyMap() }
+    val simOf = live(emptyMap<Long, Int>(), data.sims.size) { if (data.sims.size > 1) SimMap.read(this) else emptyMap() }
     val visible = data.categories.filter { !it.hidden }
     // -1 is All; a category that was hidden or deleted falls back to All. Adding to a category picks from All.
     val open = if (addingTo == null) visible.firstOrNull { it.id == category } else null
@@ -347,10 +347,19 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
 
 private fun <T> Set<T>.toggle(x: T) = if (x in this) this - x else this + x
 
-/** The SIM each conversation last used: one pass over the texts instead of a query per conversation. */
-private fun simMap(context: android.content.Context): Map<Long, Int> = buildMap {
-    context.contentResolver.query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "sub_id"), "sub_id >= 0", null, "date DESC")?.use { c ->
-        while (c.moveToNext()) if (!containsKey(c.getLong(0))) put(c.getLong(0), c.getInt(1))
+/**
+ * The SIM each conversation last used: one pass over the texts instead of a query per conversation, and after that only
+ * over the texts that came since.
+ */
+private object SimMap {
+    private val sims = HashMap<Long, Int>()
+    private var lastId = 0L
+
+    @Synchronized fun read(context: android.content.Context): Map<Long, Int> {
+        context.contentResolver.query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("_id", "thread_id", "sub_id"), "sub_id >= 0 AND _id > $lastId", null, "date ASC")?.use { c ->
+            while (c.moveToNext()) { sims[c.getLong(1)] = c.getInt(2); lastId = maxOf(lastId, c.getLong(0)) }
+        }
+        return HashMap(sims)
     }
 }
 

@@ -23,6 +23,7 @@ final class Clipboard {
         count = pasteboard.changeCount
         // macOS has no "clipboard changed" event; changeCount is free to read and never prompts.
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.check() }
+        timer?.tolerance = 0.5  // lets macOS wake the Mac once for several timers
     }
 
     private func check() {

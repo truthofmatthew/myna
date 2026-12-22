@@ -79,7 +79,7 @@ private struct MenuIcon: View {
 private struct MenuContent: View {
     @ObservedObject var hub: Hub
     @ObservedObject var calls = Calls.shared
-    @ObservedObject var texts = Texts.shared
+    let texts = Texts.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {

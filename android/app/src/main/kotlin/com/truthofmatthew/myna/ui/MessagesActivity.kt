@@ -121,6 +121,7 @@ class MessagesActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
+        com.truthofmatthew.myna.LinkService.wake()
         Local.changed()
     }
 
