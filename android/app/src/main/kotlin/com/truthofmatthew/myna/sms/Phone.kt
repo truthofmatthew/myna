@@ -49,6 +49,13 @@ data class Contact(val name: String, val number: String, val photo: Uri?)
 
 data class Sim(val sub: Int, val name: String, val slot: Int, val number: String = "")
 
+/** The SIM to answer from: the one that got the newest incoming message, else the last one used; -1 if none is known or still in the phone. */
+fun replySub(messages: List<Message>, sims: List<Sim>): Int {
+    fun usable(m: Message) = m.sub >= 0 && (sims.isEmpty() || sims.any { it.sub == m.sub })
+    val newest = messages.filter(::usable).sortedByDescending { it.date }
+    return (newest.firstOrNull { it.incoming } ?: newest.firstOrNull())?.sub ?: -1
+}
+
 /** Reads and writes the phone's own SMS and MMS store, the one Samsung Messages uses too. */
 object Phone {
     private val names = HashMap<String, Contact>()
@@ -266,6 +273,10 @@ object Phone {
                 Sim(info.subscriptionId, info.displayName?.toString() ?: "SIM ${info.simSlotIndex + 1}", info.simSlotIndex, number)
             }
     }
+
+    /** [replySub] for the conversation with [addresses], for senders that don't show a SIM picker. */
+    fun replySub(context: Context, addresses: List<String>): Int =
+        if (addresses.isEmpty()) -1 else replySub(messages(context, threadFor(context, addresses), limit = 50), sims(context))
 
     fun same(a: String, b: String) = PhoneNumberUtils.areSamePhoneNumber(a, b, "") || a == b
 }

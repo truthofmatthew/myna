@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -129,8 +130,8 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
     var confirmDelete by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
 
-    // Which SIM each conversation last used, read in the background and only while the SIM filter is on.
-    val simOf = live(emptyMap<Long, Int>(), sim >= 0) { if (sim >= 0) simMap(this) else emptyMap() }
+    // Which SIM each conversation last used, read in the background and only on a phone with two SIMs.
+    val simOf = live(emptyMap<Long, Int>(), data.sims.size) { if (data.sims.size > 1) simMap(this) else emptyMap() }
     val visible = data.categories.filter { !it.hidden }
     // -1 is All; a category that was hidden or deleted falls back to All. Adding to a category picks from All.
     val open = if (addingTo == null) visible.firstOrNull { it.id == category } else null
@@ -255,7 +256,7 @@ private fun Conversations(data: HomeData, go: (Route) -> Unit, selecting: Boolea
                     Column(Modifier.cardItem(i == 0, i == group.lastIndex)) {
                         if (i > 0) Divider(start = 88.dp)
                         SwipeRow(item, enabled = !selecting, isDefault = data.isDefault) {
-                            ConversationRow(item, selecting, item.c.thread in selected,
+                            ConversationRow(item, data.sims.firstOrNull { it.sub == simOf[item.c.thread] }?.name, selecting, item.c.thread in selected,
                                 onClick = {
                                     if (selecting) selected = selected.toggle(item.c.thread)
                                     else go(Route.Chat(item.c.thread, item.c.addresses))
@@ -348,7 +349,7 @@ private fun <T> Set<T>.toggle(x: T) = if (x in this) this - x else this + x
 
 /** The SIM each conversation last used: one pass over the texts instead of a query per conversation. */
 private fun simMap(context: android.content.Context): Map<Long, Int> = buildMap {
-    context.contentResolver.query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "sub_id"), null, null, "date DESC")?.use { c ->
+    context.contentResolver.query(android.provider.Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "sub_id"), "sub_id >= 0", null, "date DESC")?.use { c ->
         while (c.moveToNext()) if (!containsKey(c.getLong(0))) put(c.getLong(0), c.getInt(1))
     }
 }
@@ -383,7 +384,7 @@ private fun SwipeRow(item: Item, enabled: Boolean, isDefault: Boolean, content: 
 }
 
 @Composable
-fun ConversationRow(item: Item, selecting: Boolean, checked: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+fun ConversationRow(item: Item, sim: String?, selecting: Boolean, checked: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     val context = LocalContext.current
     val c = item.c
     Row(Modifier.fillMaxWidth().background(if (checked) ui.pressed else Color.Transparent).combinedClickableSafe(onClick, onLong)
@@ -394,6 +395,7 @@ fun ConversationRow(item: Item, selecting: Boolean, checked: Boolean, onClick: (
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ui.text)
+                if (sim != null) Text(sim, Modifier.padding(horizontal = 8.dp).widthIn(max = 90.dp), fontSize = 12.sp, color = ui.subtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(remember(c.date) { shortTime(context, c.date) }, fontSize = 14.sp, color = if (c.unread > 0) ui.accent else ui.subtext)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

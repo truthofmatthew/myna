@@ -107,6 +107,7 @@ import com.truthofmatthew.myna.sms.Schedule
 import com.truthofmatthew.myna.sms.Scheduled
 import com.truthofmatthew.myna.sms.Send
 import com.truthofmatthew.myna.sms.Sim
+import com.truthofmatthew.myna.sms.replySub
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -290,7 +291,8 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
                             val showName = addresses.size > 1 && m.incoming && (older !is ChatRow.Msg || older.m.address != m.address || !older.m.incoming)
                             Bubble(m, starred = m.key in data.starred, name = if (showName) data.names[m.address] ?: Phone.name(context, m.address) else null,
                                 scale = scale, highlight = query.takeIf { searching && it.length >= 2 },
-                                last = newer == null || newer.m.incoming != m.incoming || !sameMinute(newer.m.date, m.date),
+                                last = newer == null || newer.m.incoming != m.incoming || !sameMinute(newer.m.date, m.date) || (data.sims.size > 1 && newer.m.sub != m.sub),
+                                sim = data.sims.takeIf { it.size > 1 }?.firstOrNull { it.sub == m.sub }?.name,
                                 selecting = selecting, checked = m.key in selected,
                                 onToggle = { selected = if (m.key in selected) selected - m.key else selected + m.key },
                                 onAction = { action ->
@@ -374,7 +376,7 @@ sealed interface ChatRow {
 private fun sameMinute(a: Long, b: Long) = a / 60_000 == b / 60_000
 
 @Composable
-private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, highlight: String?, last: Boolean, selecting: Boolean, checked: Boolean,
+private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, highlight: String?, last: Boolean, sim: String?, selecting: Boolean, checked: Boolean,
                    onToggle: () -> Unit, onAction: (String) -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -389,7 +391,7 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
         .then(if (selecting) Modifier.clickable(onClick = onToggle) else Modifier),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
         if (selecting) Checkbox(checked, { onToggle() })
-        if (mine) { Meta(m, starred, last, failed); Spacer(Modifier.width(6.dp)) }
+        if (mine) { Meta(m, starred, last, failed, sim); Spacer(Modifier.width(6.dp)) }
         Column(Modifier.weight(1f, fill = false), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (name != null) Text(name, Modifier.padding(start = 12.dp, bottom = 2.dp), fontSize = 13.sp, color = ui.subtext)
             Box {
@@ -416,7 +418,7 @@ private fun Bubble(m: Message, starred: Boolean, name: String?, scale: Float, hi
                 }
             }
         }
-        if (!mine) { Spacer(Modifier.width(6.dp)); Meta(m, starred, last, failed) }
+        if (!mine) { Spacer(Modifier.width(6.dp)); Meta(m, starred, last, failed, sim) }
     }
 }
 
@@ -445,7 +447,7 @@ private fun CodeButton(body: String) {
 }
 
 @Composable
-private fun Meta(m: Message, starred: Boolean, last: Boolean, failed: Boolean) {
+private fun Meta(m: Message, starred: Boolean, last: Boolean, failed: Boolean, sim: String?) {
     val context = LocalContext.current
     Column(horizontalAlignment = if (m.incoming) Alignment.Start else Alignment.End, modifier = Modifier.padding(bottom = 4.dp)) {
         if (starred) Icon(Ic.Star, "Starred", Modifier.size(14.dp), tint = Color(0xFFF5A623))
@@ -454,6 +456,7 @@ private fun Meta(m: Message, starred: Boolean, last: Boolean, failed: Boolean) {
             m.box == 4 || m.box == 6 -> Text("Sending", fontSize = 11.sp, color = ui.subtext)
             last -> {
                 if (!m.incoming && m.status == 0) Text("Delivered", fontSize = 11.sp, color = ui.subtext)
+                if (sim != null) Text(sim, Modifier.widthIn(max = 72.dp), fontSize = 11.sp, color = ui.subtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(clockTime(context, m.date), fontSize = 11.sp, color = ui.subtext, softWrap = false)
             }
         }
@@ -570,7 +573,9 @@ fun Composer(thread: Long, addresses: List<String>, data: ChatData, initialText:
     val smsOnly = Local.flag(context, Local.SMS_ONLY, false)
     var subjectOn by remember { mutableStateOf(Local.flag(context, Local.SHOW_SUBJECT, false) && !smsOnly) }
     var subject by remember { mutableStateOf("") }
-    var sub by remember(data.sims) { mutableIntStateOf(data.messages.lastOrNull()?.sub?.takeIf { s -> data.sims.any { it.sub == s } } ?: data.sims.firstOrNull()?.sub ?: -1) }
+    // The SIM you tapped, else the one that got their last message, which can change while the chat is open.
+    var picked by remember(thread) { mutableStateOf<Int?>(null) }
+    val sub = picked ?: remember(data.messages, data.sims) { replySub(data.messages, data.sims).takeIf { it >= 0 } ?: data.sims.firstOrNull()?.sub ?: -1 }
     var at by remember { mutableStateOf<Long?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf<Long?>(null) }
@@ -633,7 +638,7 @@ fun Composer(thread: Long, addresses: List<String>, data: ChatData, initialText:
         if (data.sims.size > 1) Row(Modifier.padding(start = 16.dp, top = 4.dp)) {
             val current = data.sims.firstOrNull { it.sub == sub } ?: data.sims.first()
             Box(Modifier.clip(CircleShape).background(ui.chip).clickable {
-                sub = data.sims[(data.sims.indexOf(current) + 1) % data.sims.size].sub
+                picked = data.sims[(data.sims.indexOf(current) + 1) % data.sims.size].sub
             }.padding(horizontal = 14.dp, vertical = 6.dp)) { Text(current.name, fontSize = 14.sp, color = ui.text) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {

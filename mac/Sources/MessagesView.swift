@@ -223,6 +223,10 @@ private struct ConversationView: View {
     /// The oldest unread text when the conversation opened; the "New messages" line goes above it.
     @State private var firstUnread: Int64?
     @State private var atBottom = true
+    /// How many of the newest texts are drawn; scrolling to the top adds a page. Laying out all 10,000 of a busy
+    /// conversation froze the window for seconds.
+    @State private var shown: Int
+    private static let page = 100
     @FocusState private var typing: Bool
 
     init(texts: Texts, conversation: Conversation?) {
@@ -230,7 +234,10 @@ private struct ConversationView: View {
         self.conversation = conversation
         // Each conversation keeps its own unsent text, like the phone app's drafts.
         _draft = State(initialValue: texts.drafts[conversation?.id ?? MessagesView.newMessage] ?? "")
-        _firstUnread = State(initialValue: conversation?.messages.first { !$0.mine && !$0.read }?.id)
+        let messages = conversation?.messages ?? []
+        let unread = messages.firstIndex { !$0.mine && !$0.read }
+        _firstUnread = State(initialValue: unread.map { messages[$0].id })
+        _shown = State(initialValue: max(Self.page, unread.map { messages.count - $0 + 20 } ?? 0))
     }
 
     var body: some View {
@@ -246,34 +253,47 @@ private struct ConversationView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        let messages = conversation?.messages ?? []
+                        let all = conversation?.messages ?? []
+                        let messages = Array(all.suffix(shown))
+                        if messages.count < all.count, let first = messages.first?.id {
+                            ProgressView().controlSize(.small).padding(8)
+                                .id("older-\(first)")  // a new row per page, so it can appear again
+                                .onAppear {
+                                    guard !atBottom else { return }
+                                    shown += Self.page
+                                    DispatchQueue.main.async { scroll.scrollTo(first, anchor: .top) }  // stay on the text you were reading
+                                }
+                        }
                         ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
-                            if i == 0 || m.date.timeIntervalSince(messages[i - 1].date) > 30 * 60 {
-                                Text(m.date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, i == 0 ? 0 : 12)
-                                    .padding(.bottom, 4)
-                            }
-                            if m.id == firstUnread {
-                                HStack {
-                                    VStack { Divider().overlay(Color.accentColor) }
-                                    Text("New messages").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-                                    VStack { Divider().overlay(Color.accentColor) }
+                            // One view per text: with a bare `if` here SwiftUI builds every row just to count them.
+                            VStack(spacing: 4) {
+                                if i == 0 || m.date.timeIntervalSince(messages[i - 1].date) > 30 * 60 {
+                                    Text(m.date.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.top, i == 0 ? 0 : 12)
+                                        .padding(.bottom, 4)
                                 }
-                                .padding(.vertical, 6)
-                            }
-                            Bubble(message: m)
-                                .id(m.id)
-                                .onAppear { if m.id == messages.last?.id { atBottom = true } }
-                                .onDisappear { if m.id == messages.last?.id { atBottom = false } }
-                                .contextMenu {
-                                    Button("Copy") { copy(m.body) }
-                                    ForEach(m.body.codes, id: \.self) { code in
-                                        Button("Copy Code \(code)") { copy(code) }
+                                if m.id == firstUnread {
+                                    HStack {
+                                        VStack { Divider().overlay(Color.accentColor) }
+                                        Text("New messages").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                        VStack { Divider().overlay(Color.accentColor) }
                                     }
-                                    Button("Delete", role: .destructive) { texts.delete([m.id]) }
+                                    .padding(.vertical, 6)
                                 }
+                                Bubble(message: m)
+                                    .id(m.id)
+                                    .onAppear { if m.id == messages.last?.id { atBottom = true } }
+                                    .onDisappear { if m.id == messages.last?.id { atBottom = false } }
+                                    .contextMenu {
+                                        Button("Copy") { copy(m.body) }
+                                        ForEach(m.body.codes, id: \.self) { code in
+                                            Button("Copy Code \(code)") { copy(code) }
+                                        }
+                                        Button("Delete", role: .destructive) { texts.delete([m.id]) }
+                                    }
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -394,12 +414,19 @@ extension String {
     }
 }
 
+/// Compiled once: building these for every text drawn was most of the time spent opening a conversation.
+private enum Patterns {
+    static let links = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    static let keyword = try! NSRegularExpression(pattern: "(?<!\\p{L})(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)(?!\\p{L})", options: .caseInsensitive)
+    static let digits = try! NSRegularExpression(pattern: "(?<![\\d/:,*-])(?<!\\d\\.)\\d{4,12}(?![\\d/:,*-])(?!\\.\\d)")
+    static let money = try! NSRegularExpression(pattern: "^\\s*(ریال|ريال|تومان|rial|toman|irr)", options: .caseInsensitive)
+}
+
 extension String {
     /// The text with web links clickable, as an attributed string for Text.
     var linked: AttributedString {
         var out = AttributedString(self)
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return out }
-        for m in detector.matches(in: self, range: NSRange(startIndex..., in: self)) {
+        for m in Patterns.links.matches(in: self, range: NSRange(startIndex..., in: self)) {
             guard let url = m.url, let r = Range(m.range, in: self), let ar = Range(r, in: out) else { continue }
             out[ar].link = url
             out[ar].underlineStyle = .single
@@ -420,12 +447,9 @@ extension String {
         let text = latin.replacingOccurrences(of: "(کد\\s*ملی|کد\\s*پستی|national\\s*code|postal\\s*code)", with: "_",
                                               options: [.regularExpression, .caseInsensitive])
         let ns = text as NSString
-        let keyword = try! NSRegularExpression(pattern: "(?<!\\p{L})(code|otp|pin|password|passcode|verification|verify|کد|رمز|پین|تایید|تأیید)(?!\\p{L})", options: .caseInsensitive)
-        let digits = try! NSRegularExpression(pattern: "(?<![\\d/:,*-])(?<!\\d\\.)\\d{4,12}(?![\\d/:,*-])(?!\\.\\d)")
-        let money = try! NSRegularExpression(pattern: "^\\s*(ریال|ريال|تومان|rial|toman|irr)", options: .caseInsensitive)
         func has(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
         var found: [String] = []
-        for m in digits.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for m in Patterns.digits.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let value = ns.substring(with: m.range)
             let before = ns.substring(with: NSRange(location: max(0, m.range.location - 40), length: min(40, m.range.location)))
                 .components(separatedBy: "\n").last ?? ""
@@ -433,7 +457,7 @@ extension String {
             let after = ns.substring(with: NSRange(location: afterStart, length: min(20, ns.length - afterStart)))
             let afterLine = after.components(separatedBy: "\n").first ?? ""
             let mobile = value.range(of: "^(09|989)\\d{9}$", options: .regularExpression) != nil
-            if !has(money, after) && !mobile && (has(keyword, before) || has(keyword, afterLine)) && !found.contains(value) { found.append(value) }
+            if !has(Patterns.money, after) && !mobile && (has(Patterns.keyword, before) || has(Patterns.keyword, afterLine)) && !found.contains(value) { found.append(value) }
         }
         return found
     }

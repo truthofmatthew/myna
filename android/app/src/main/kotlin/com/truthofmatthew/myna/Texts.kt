@@ -75,7 +75,7 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
             return send(JSONObject().put("t", "sms.sent").put("ref", ref).put("ok", false))
         }
         // Through Myna's sender, which also stores the text when Myna is the SMS app.
-        com.truthofmatthew.myna.sms.Send.sms(context, to, body) { ok -> send(JSONObject().put("t", "sms.sent").put("ref", ref).put("ok", ok)) }
+        com.truthofmatthew.myna.sms.Send.sms(context, to, body, com.truthofmatthew.myna.sms.Phone.replySub(context, listOf(to))) { ok -> send(JSONObject().put("t", "sms.sent").put("ref", ref).put("ok", ok)) }
     }
 
     /**

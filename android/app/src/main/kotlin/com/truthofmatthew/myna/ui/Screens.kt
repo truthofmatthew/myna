@@ -172,7 +172,7 @@ fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
         LazyColumn {
             if (conversations.isNotEmpty()) {
                 item { SectionLabel("Conversations") }
-                item { CardGroup { conversations.take(10).forEachIndexed { i, it -> if (i > 0) Divider(88.dp); ConversationRow(it, false, false, { go(Route.Chat(it.c.thread, it.c.addresses)) }, {}) } } }
+                item { CardGroup { conversations.take(10).forEachIndexed { i, it -> if (i > 0) Divider(88.dp); ConversationRow(it, null, false, false, { go(Route.Chat(it.c.thread, it.c.addresses)) }, {}) } } }
             }
             if (messages.isNotEmpty()) {
                 item { SectionLabel("Messages (${messages.size})") }
