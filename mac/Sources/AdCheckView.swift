@@ -3,7 +3,7 @@ import SwiftUI
 /// Asks a model which senders are advertising, then lets you review and block them in bulk.
 /// The provider, key and model are set in Settings; this sheet only shows which one it will use.
 struct AdCheckView: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
     @AppStorage("aiProvider") private var providerName = AIProvider.ollama.rawValue

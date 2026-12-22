@@ -18,7 +18,6 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
     private val resolver = context.contentResolver
     private val thread = HandlerThread("myna-texts").apply { start() }
     private val handler = Handler(thread.looper)
-    private val names = HashMap<String, String?>()
     private var lastId = 0L
 
     private val observer = object : ContentObserver(handler) {
@@ -104,20 +103,24 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
         if (sent == 0 || page.isNotEmpty()) flush(true)
     }
 
-    /** Which of the newest [limit] texts still exist and which are unread, so the Mac can drop deleted ones and fix read marks. */
+    /** Which of the newest [limit] texts still exist, which are unread and what their senders are called now, so the Mac can catch up. */
     private fun sendState(limit: Int, since: Long) {
         val ids = JSONArray()
         val unread = JSONArray()
+        val senders = HashSet<String>()
         var fresh = 0
-        resolver.query(Telephony.Sms.CONTENT_URI, arrayOf("_id", "type", "read"), null, null, "date DESC")?.use { c ->
+        resolver.query(Telephony.Sms.CONTENT_URI, arrayOf("_id", "type", "read", "address"), null, null, "date DESC")?.use { c ->
             while (c.moveToNext() && (limit == 0 || ids.length() < limit)) {
                 val id = c.getLong(0)
                 ids.put(id)
                 if (c.getInt(1) == 1 && c.getInt(2) == 0) unread.put(id)
                 if (id > since) fresh++
+                c.getString(3)?.let(senders::add)
             }
         }
-        send(JSONObject().put("t", "sms.state").put("ids", ids).put("unread", unread).put("new", fresh))
+        val names = JSONObject()
+        senders.forEach { a -> name(a)?.let { names.put(a, it) } }
+        send(JSONObject().put("t", "sms.state").put("ids", ids).put("unread", unread).put("names", names).put("new", fresh))
     }
 
     /** Newest first. */
@@ -144,7 +147,8 @@ class Texts(private val context: Context, private val send: (JSONObject) -> Unit
         }
     }
 
-    private fun name(address: String): String? = names.getOrPut(address) { contactName(context, address) }
+    // From the index: a lookup per sender took 4 seconds for a thousand of them.
+    private fun name(address: String): String? = com.truthofmatthew.myna.sms.Phone.contact(context, address)?.name
 
     companion object {
         // About 1 MB of JSON at most, well under the 4 MB frame limit.

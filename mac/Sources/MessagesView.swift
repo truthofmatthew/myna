@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Conversation list on the left, the selected conversation (or a new one) on the right.
 struct MessagesView: View {
-    @ObservedObject var texts: Texts
+    @Bindable var texts: Texts
     @State private var showBlocked = false
     @State private var showAdCheck = false
     @State private var search = ""
@@ -69,16 +69,12 @@ struct MessagesView: View {
         .onAppear {
             if Demo.on { showAdCheck = Demo.scene == "ads"; showBlocked = Demo.scene == "blocked" }
         }
-        .onChange(of: texts.selection) { _, ids in
-            // Opening one conversation reads it; selecting several for bulk actions doesn't.
-            if ids.count == 1, let c = picked(ids).first { texts.markRead(c) }
-        }
     }
 }
 
 /// Mark Read, Block and Delete for one or many conversations; used in the context menu and the bulk view.
 private struct BulkActions: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
     let conversations: [Conversation]
 
     var body: some View {
@@ -89,7 +85,7 @@ private struct BulkActions: View {
         }
         Button("Block \(n == 1 ? what : "\(n) Senders")") { texts.block(conversations.map(\.address)) }
         Button("Delete \(n == 1 ? "Conversation" : what)", role: .destructive) {
-            texts.delete(conversations.flatMap { $0.messages.map(\.id) })
+            texts.delete(conversations)
             texts.selection = []
         }
     }
@@ -97,7 +93,7 @@ private struct BulkActions: View {
 
 /// Shown when several conversations are selected.
 private struct BulkView: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
     let conversations: [Conversation]
     let all: [Int64] // everything the list shows, for Select All
 
@@ -121,7 +117,7 @@ private struct BulkView: View {
 
 /// Pending phone changes and problems, along the bottom of the window.
 private struct StatusBars: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
 
     var body: some View {
         VStack(spacing: 0) {
@@ -216,17 +212,11 @@ private struct Avatar: View {
 }
 
 private struct ConversationView: View {
-    @ObservedObject var texts: Texts
+    let texts: Texts
     let conversation: Conversation?
     @State private var to = ""
     @State private var draft: String
-    /// The oldest unread text when the conversation opened; the "New messages" line goes above it.
-    @State private var firstUnread: Int64?
     @State private var atBottom = true
-    /// How many of the newest texts are drawn; scrolling to the top adds a page. Laying out all 10,000 of a busy
-    /// conversation froze the window for seconds.
-    @State private var shown: Int
-    private static let page = 100
     @FocusState private var typing: Bool
 
     init(texts: Texts, conversation: Conversation?) {
@@ -234,10 +224,6 @@ private struct ConversationView: View {
         self.conversation = conversation
         // Each conversation keeps its own unsent text, like the phone app's drafts.
         _draft = State(initialValue: texts.drafts[conversation?.id ?? MessagesView.newMessage] ?? "")
-        let messages = conversation?.messages ?? []
-        let unread = messages.firstIndex { !$0.mine && !$0.read }
-        _firstUnread = State(initialValue: unread.map { messages[$0].id })
-        _shown = State(initialValue: max(Self.page, unread.map { messages.count - $0 + 20 } ?? 0))
     }
 
     var body: some View {
@@ -253,14 +239,15 @@ private struct ConversationView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        let all = conversation?.messages ?? []
-                        let messages = Array(all.suffix(shown))
-                        if messages.count < all.count, let first = messages.first?.id {
+                        // Only the newest texts, and a page more at the top: laying out all 10,000 of a busy
+                        // conversation froze the window for seconds.
+                        let messages = texts.open?.messages ?? []
+                        if messages.count < conversation?.count ?? 0, let first = messages.first?.id {
                             ProgressView().controlSize(.small).padding(8)
                                 .id("older-\(first)")  // a new row per page, so it can appear again
                                 .onAppear {
                                     guard !atBottom else { return }
-                                    shown += Self.page
+                                    texts.loadOlder()
                                     DispatchQueue.main.async { scroll.scrollTo(first, anchor: .top) }  // stay on the text you were reading
                                 }
                         }
@@ -274,7 +261,7 @@ private struct ConversationView: View {
                                         .padding(.top, i == 0 ? 0 : 12)
                                         .padding(.bottom, 4)
                                 }
-                                if m.id == firstUnread {
+                                if m.id == texts.open?.firstUnread {
                                     HStack {
                                         VStack { Divider().overlay(Color.accentColor) }
                                         Text("New messages").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)

@@ -115,5 +115,5 @@ object Trash {
 
     fun empty(context: Context) = items(context).forEach { forget(context, it) }
 
-    fun expire(context: Context) = Local.expiredTrash(context).forEach { (row, _) -> items(context).firstOrNull { it.row == row }?.let { forget(context, it) } }
+    fun expire(context: Context) = Local.expiredTrash(context).map { it.first }.toSet().let { old -> if (old.isNotEmpty()) items(context).filter { it.row in old }.forEach { forget(context, it) } }
 }

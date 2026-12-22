@@ -41,6 +41,7 @@ enum Pairing {
         var item = keychainItem
         item[kSecValueData as String] = key
         SecItemAdd(item as CFDictionary, nil)
+        Texts.shared.openStore()  // the saved texts belong to the old pairing
         return key
     }
 
