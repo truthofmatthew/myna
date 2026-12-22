@@ -13,8 +13,8 @@ android {
         applicationId = "truth.made.myna"
         minSdk = 31
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.3.5"
+        versionCode = 12
+        versionName = "0.3.6"
     }
     buildFeatures { compose = true }
     // R8 shrinks and optimizes release builds; Compose in particular runs far smoother optimized.

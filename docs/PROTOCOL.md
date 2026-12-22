@@ -81,7 +81,7 @@ A message object: `{"id":55743,"thread":12,"address":"+989121234567","name":"Sar
 Mac → phone:
 
 - `{"t":"sms.sync","limit":0,"since":0}`: send the newest `limit` texts (0 for all). The Mac sends this after every `hello`. With `since`, the Mac already has every text up to that id (SMS ids only grow): the phone answers with `sms.state`, then only the newer texts as `sms.more` pages.
-- `{"t":"sms.send","to":"+989121234567","body":"…","ref":"<uuid>"}`: send a text from the phone's default SMS SIM.
+- `{"t":"sms.send","to":"+989121234567","body":"…","ref":"<uuid>"}`: send a text, from the SIM that got their last text (the phone's default SMS SIM if there isn't one).
 - `{"t":"sms.read","address":"…","name":"…","ids":[…]}`: mark a conversation read by pressing "Mark as read" on Samsung Messages' notification for it (needs Notification access on the phone).
 - `{"t":"sms.batch","id":"<uuid>","delete":[ids],"read":[ids],"block":["…"],"unblock":["…"]}`: changes only the SMS app may make. The phone saves the batch and shows a notification; when you tap it, Myna takes the SMS role, applies the batch, and opens Default apps so you can pick your SMS app again (an app can't hand the role back itself). An empty batch just reads the phone's block list.
 

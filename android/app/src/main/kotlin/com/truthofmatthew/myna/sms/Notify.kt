@@ -64,6 +64,7 @@ object Notify {
             .setStyle(style)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open(context, thread))
+            .setSubText(Phone.sims(context).takeIf { it.size > 1 }?.firstOrNull { it.sub == unread.last().sub }?.name)
             .setNumber(unread.size)
             .setWhen(unread.last().date)
             .setShowWhen(true)
@@ -113,8 +114,8 @@ object Notify {
                         REPLY -> {
                             val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()
                             if (!text.isNullOrBlank()) {
-                                val last = Phone.messages(context, thread, limit = 1).lastOrNull()
-                                Send.message(context, Phone.addressesOf(context, thread), text, last?.sub ?: -1)
+                                val addresses = Phone.addressesOf(context, thread)
+                                Send.message(context, addresses, text, Phone.replySub(context, addresses))
                             }
                             Phone.markRead(context, thread)
                             cancel(context, thread)
