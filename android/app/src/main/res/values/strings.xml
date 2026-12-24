@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android shows this on Myna's page in Accessibility settings. -->
+    <string name="code_menu_description">Lets you run codes like *10# from your Mac and answer their menus there. Myna reads only the pop-up your phone app shows for a code, and only while a code you dialed from the Mac is running.</string>
+</resources>

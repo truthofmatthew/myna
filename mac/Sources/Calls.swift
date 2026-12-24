@@ -8,7 +8,21 @@ final class Calls: ObservableObject {
 
     enum State: String { case idle, ringing, dialing, active }
 
+    /// The phone's SIMs; with two, a call asks which one to use.
+    struct Sim: Identifiable, Equatable { let id: Int; let name: String }
+    /// A code like *10*327# running on the phone, and what the network answered.
+    struct Code: Equatable {
+        enum Step: String { case running, menu, done, failed } // menu: the network waits for an answer
+        let number: String
+        var step = Step.running
+        var text = ""
+    }
+
     @Published private(set) var state = State.idle
+    @Published private(set) var sims: [Sim] = []
+    /// A number waiting for you to pick its SIM.
+    @Published private(set) var choosingSim: String?
+    @Published private(set) var code: Code?
     @Published private(set) var number: String?
     @Published private(set) var name: String?
     @Published private(set) var problem: String?
@@ -202,6 +216,12 @@ final class Calls: ObservableObject {
             } else {
                 endAudio()
             }
+        case "call.sims":
+            sims = (m["sims"] as? [[String: Any]] ?? []).compactMap { s in (s["id"] as? Int).map { Sim(id: $0, name: s["name"] as? String ?? "SIM") } }
+            if sims.isEmpty { choosingSim = nil; if code != nil { code = nil; problem = "The phone went away before the code finished." } }
+        case "call.code":
+            code?.step = Code.Step(rawValue: m["state"] as? String ?? "") ?? .failed
+            code?.text = m["text"] as? String ?? ""
         case "call.error":
             problem = m["error"] as? String
         default: break
@@ -229,15 +249,39 @@ final class Calls: ObservableObject {
     }
     func end() { send(["t": "call.end"]) }
 
-    func dial(_ number: String) {
+    /// Calls a number or runs a code like *10*327#. On a phone with two SIMs the dial pad asks which one first.
+    func dial(_ number: String, sim: Sim? = nil) {
         let n = number.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
-        send(["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady, "bitrate": callBitrate, "buffer": callBuffer])
+        problem = nil
         DialPadWindow.show()
+        if sim == nil && sims.count > 1 { return choosingSim = n }
+        choosingSim = nil
+        var m: [String: Any] = ["t": "call.dial", "number": n, "speaker": speakerphone, "audio": macAudio && audioReady, "bitrate": callBitrate, "buffer": callBuffer]
+        if let sim { m["sim"] = sim.id; UserDefaults.standard.set(sim.id, forKey: "lastSim") }
+        guard send(m) else { return }
+        if n.count > 1, "*#".contains(n.first!), n.last == "#" { code = Code(number: n) }
     }
 
-    private func send(_ m: [String: Any]) {
-        if !Hub.shared.sendToPhone(m) { problem = "Your phone isn't connected." }
+    /// The SIM the last call went out on: Return picks it.
+    var lastSim: Int? { let id = UserDefaults.standard.integer(forKey: "lastSim"); return sims.contains { $0.id == id } ? id : sims.first?.id }
+    func cancelSim() { choosingSim = nil }
+
+    func answerCode(_ text: String) {
+        guard code?.step == .menu, !text.isEmpty, send(["t": "call.code.answer", "text": text]) else { return }
+        code?.step = .running
+    }
+    /// Cancels a menu, or closes the last message, on the phone too.
+    func endCode() {
+        code = nil
+        send(["t": "call.code.end"])
+    }
+
+    @discardableResult
+    private func send(_ m: [String: Any]) -> Bool {
+        let sent = Hub.shared.sendToPhone(m)
+        if !sent { problem = "Your phone isn't connected." }
+        return sent
     }
 
     private func notifyRinging() {

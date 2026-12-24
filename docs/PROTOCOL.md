@@ -108,7 +108,10 @@ Mac → phone:
 
 - `{"t":"call.answer","speaker":true}`: answer the ringing call; with `speaker`, switch to the loudspeaker once it's connected.
 - `{"t":"call.end"}`: decline a ringing call, or hang up.
-- `{"t":"call.dial","number":"+98912…","speaker":true}`: place a call from the phone's default SIM; `speaker` as above.
+- `{"t":"call.dial","number":"+98912…","speaker":true}`: place a call; `speaker` as above. `"sim"` is one of the ids from `call.sims`; without it the phone uses its own default. A `number` that is a code (starts with `*` or `#`, ends with `#`) runs on the network instead, answered with `call.code`.
+- `{"t":"call.sims","sims":[{"id":1,"name":"Hamrah"}]}` (phone → Mac): the phone's active SIMs, sent on connect. With more than one the Mac asks which to use.
+- `{"t":"call.code","state":"menu","text":"…"}` (phone → Mac): how a code like `*10*327#` is going. `running`: waiting for the network; `menu`: `text` waits for an answer; `done`: `text` is the final answer; `failed`: `text` says why.
+- `{"t":"call.code.answer","text":"1"}` and `{"t":"call.code.end"}`: answer the menu, or cancel it (and close the last message on the phone). Menus need Myna's accessibility service on the phone; without it only codes with a single answer work.
 - `{"t":"call.dtmf","digit":"1"}`: play a keypad tone (`0`–`9`, `*`, `#`) on the connected call, for menus like "press 1". Needs the in-call service, like the speaker switch.
 - `{"t":"call.speaker","on":false}` (phone → Mac): whether the switch to the loudspeaker worked.
 - `{"t":"call.error","error":"…"}` (phone → Mac): a call permission is missing, or Android refused.

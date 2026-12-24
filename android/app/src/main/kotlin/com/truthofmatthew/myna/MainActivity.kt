@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private lateinit var forget: Button
     private lateinit var giveBack: Button
     private lateinit var quietHint: TextView
+    private lateinit var codes: Button
+    private lateinit var codesHint: TextView
     private val handler = Handler(Looper.getMainLooper())
     /** Set by a fresh pairing; the screen shows a success step once that Mac connects. */
     private var justPaired = false
@@ -62,11 +64,17 @@ class MainActivity : Activity() {
             alpha = 0.7f
             setOnClickListener { if (LinkService.quiet(this@MainActivity) && !LinkService.hidden(this@MainActivity)) hideInSettings() }
         }
+        codes = Button(this).apply {
+            text = "Answer code menus from the Mac"
+            setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+        codesHint = TextView(this).apply { textSize = 13f; alpha = 0.7f }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad, pad, pad)
             addView(check); addView(title); addView(status); addView(giveBack); addView(connect); addView(forget); addView(quiet); addView(quietHint)
+            addView(codes, LinearLayout.LayoutParams(-1, -2).apply { topMargin = pad }); addView(codesHint)
         })
         handlePairing(intent)
         // Opening Myna means you want it connected; no need to tap Connect every time.
@@ -122,6 +130,10 @@ class MainActivity : Activity() {
             !LinkService.hidden(this) -> "One more step: tap here and turn off “Connection to your Mac, hidden”. Only you can, and Myna stays connected."
             else -> "Hidden. A notification shows only when your Mac sends you its clipboard. To send yours, use Send to Mac in the copy menu or the share sheet, or the Clipboard to Mac tile."
         }
+        codesHint.text = if (CodeMenu.on) "On. Dial a code like *10# on the Mac and answer its menu there." else
+            "Codes like *10# can open a menu. To show it on the Mac and send your answers, Myna needs Android's Accessibility " +
+            "permission: it reads and answers your phone app's pop-up, only while a code you dialed from the Mac is running. " +
+            "Tap the button, then Installed apps, Myna, and turn it on."
         val pairing = Pairing.load(this)
         if (pairing == null) {
             title.text = "Pair with your Mac"

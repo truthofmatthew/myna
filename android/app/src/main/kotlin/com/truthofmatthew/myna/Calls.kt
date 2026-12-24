@@ -7,12 +7,15 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyManager
+import com.truthofmatthew.myna.sms.Phone
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -44,11 +47,17 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
     @Suppress("DEPRECATION")
     fun start() {
         if (allowed(Manifest.permission.READ_PHONE_STATE)) telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+        // With two SIMs the Mac asks which one a call goes out on.
+        val sims = Phone.sims(context)
+        send(JSONObject().put("t", "call.sims").put("sims", JSONArray(sims.map { s ->
+            JSONObject().put("id", s.sub).put("name", if (sims.count { it.name == s.name } > 1) "${s.name} ${s.slot + 1}" else s.name)
+        })))
     }
 
     @Suppress("DEPRECATION")
     fun stop() {
         if (allowed(Manifest.permission.READ_PHONE_STATE)) telephony.listen(listener, PhoneStateListener.LISTEN_NONE)
+        CodeMenu.onPopup = null
         thread.quitSafely()
     }
 
@@ -74,15 +83,59 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
             "call.dial" -> {
                 val to = message.optString("number").filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
                 if (to.isEmpty()) return
-                if (allowed(Manifest.permission.CALL_PHONE)) {
+                val sim = message.optInt("sim", -1)
+                if (!allowed(Manifest.permission.CALL_PHONE)) missing("place calls")
+                else if (isCode(to)) runCode(to, sim)
+                else {
                     speakerWanted = message.optBoolean("speaker")
                     audioWanted = message.optBoolean("audio")
                     takeSettings(message)
-                    telecom.placeCall(Uri.fromParts("tel", to, null), null)
-                } else missing("place calls")
+                    place(to, sim)
+                }
             }
+            "call.code.answer" -> if (CodeMenu.answer(message.optString("text"))) waitForCode() else code("failed", GONE)
+            "call.code.end" -> { CodeMenu.close(); codeOver() }
         }
     }
+
+    @SuppressLint("MissingPermission") // checked in handle()
+    private fun place(to: String, sim: Int) {
+        val account = if (sim < 0) null else telecom.callCapablePhoneAccounts.firstOrNull { telephony.getSubscriptionId(it) == sim }
+        telecom.placeCall(Uri.fromParts("tel", to, null), account?.let { Bundle().apply { putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) } })
+    }
+
+    // Codes like *10*327# (USSD): the network answers with text, sometimes a menu that waits for an answer.
+
+    private val codeTimeout = Runnable { code("failed", "The network didn't answer. Try again in a moment.") }
+
+    @SuppressLint("MissingPermission") // checked in handle()
+    private fun runCode(to: String, sim: Int) {
+        if (CodeMenu.on) {
+            CodeMenu.onPopup = { text, input -> handler.post { code(if (input) "menu" else "done", text) } }
+            waitForCode()
+            return place(to, sim)
+        }
+        // Without the accessibility service Android only passes on codes with a single answer, such as a balance.
+        waitForCode()
+        (if (sim < 0) telephony else telephony.createForSubscriptionId(sim)).sendUssdRequest(to, object : TelephonyManager.UssdResponseCallback() {
+            override fun onReceiveUssdResponse(t: TelephonyManager, request: String, response: CharSequence) = code("done", response.toString())
+            override fun onReceiveUssdResponseFailed(t: TelephonyManager, request: String, failureCode: Int) = code("failed", NEEDS_SERVICE)
+        }, handler)
+    }
+
+    private fun waitForCode() {
+        handler.removeCallbacks(codeTimeout)
+        handler.postDelayed(codeTimeout, 40_000)
+        send(JSONObject().put("t", "call.code").put("state", "running"))
+    }
+
+    private fun code(state: String, text: String) {
+        handler.removeCallbacks(codeTimeout)
+        send(JSONObject().put("t", "call.code").put("state", state).put("text", text))
+        if (state != "menu") CodeMenu.onPopup = null  // it's over: a code you dial on the phone next is not for the Mac
+    }
+
+    private fun codeOver() { handler.removeCallbacks(codeTimeout); CodeMenu.onPopup = null }
 
     private fun changed(state: Int, phoneNumber: String?) {
         if (!phoneNumber.isNullOrEmpty()) number = phoneNumber
@@ -140,12 +193,18 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
 
     private companion object {
         const val ONGOING_CALLS = "Myna can't reach the call. On a computer with adb, run once: " +
-            "adb shell appops set com.truthofmatthew.myna MANAGE_ONGOING_CALLS allow"
+            "adb shell appops set truth.made.myna MANAGE_ONGOING_CALLS allow"
+        const val GONE = "The menu closed on the phone. Networks drop one after about a minute without an answer."
+        const val NEEDS_SERVICE = "The network refused this code, or it opens a menu. To answer menus here, open Myna on the phone, " +
+            "then Mac connection, and tap Answer code menus from the Mac."
     }
 
     private fun missing(what: String) = error("Allow Myna to make and manage phone calls on the phone so the Mac can $what.")
     private fun error(text: String) = send(JSONObject().put("t", "call.error").put("error", text))
 }
+
+/** A code for the network rather than a number to call: *10*327#, #31#. */
+fun isCode(number: String) = number.length > 1 && number.first() in "*#" && number.last() == '#'
 
 /** The contact's name for a number, if Myna may read contacts and one matches. */
 fun contactName(context: Context, address: String): String? {

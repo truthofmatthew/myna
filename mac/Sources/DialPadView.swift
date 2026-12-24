@@ -6,6 +6,7 @@ struct DialPadView: View {
     @ObservedObject private var hub = Hub.shared
     @State private var number = ""
     @State private var tones = ""
+    @State private var answer = ""
     @FocusState private var focused: Bool
 
     private static let keys: [(String, String)] = [
@@ -18,21 +19,37 @@ struct DialPadView: View {
     private var inCall: Bool { calls.state == .dialing || calls.state == .active }
     /// Tones only reach the other side once the call has connected.
     private var connected: Bool { calls.state == .active }
+    /// What the field and the keys type into: tones on a call, an answer to a code's menu, or the number.
+    private var typed: Binding<String> { connected ? $tones : calls.code != nil ? $answer : $number }
 
     var body: some View {
+        Group {
+            if let number = calls.choosingSim, !inCall { SimPicker(calls: calls, number: number) } else { pad }
+        }
+        .padding(24)
+        .frame(width: 290)
+        .onAppear { focused = true }
+        .onChange(of: inCall) { _, now in if !now { tones = "" } }
+        .onChange(of: calls.code) { _, now in answer = ""; if now == nil || now?.step == .menu { focused = true } }
+    }
+
+    private var pad: some View {
         VStack(spacing: 14) {
             Text(status)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-            TextField(connected ? "Tones" : "Phone number", text: connected ? $tones : $number)
+            if let code = calls.code, !inCall { CodeReply(code: code) }
+
+            if calls.code == nil || calls.code?.step == .menu || inCall {
+            TextField(connected ? "Tones" : calls.code != nil ? "Your answer" : "Phone number", text: typed)
                 .textFieldStyle(.plain)
                 .font(.system(size: 26, weight: .medium).monospacedDigit())
                 .multilineTextAlignment(.center)
                 .focused($focused)
                 .disabled(inCall && !connected)
-                .onSubmit { if !inCall { call() } }
+                .onSubmit { if !inCall { go() } }
                 .onChange(of: tones) { old, new in
                     // Keys typed during a call go to the phone as tones.
                     if new.count > old.count, new.hasPrefix(old) { new.dropFirst(old.count).forEach(calls.tone) }
@@ -53,7 +70,13 @@ struct DialPadView: View {
                     .accessibilityLabel(digit)
                 }
             }
+            }
 
+            if let code = calls.code, !inCall, code.step != .menu {
+                Button(code.step == .running ? "Cancel" : "Done") { calls.endCode() }
+                    .controlSize(.large)
+                    .keyboardShortcut(code.step == .running ? .cancelAction : .defaultAction)
+            } else {
             HStack(spacing: 18) {
                 if inCall {
                     Button { calls.toggleRecording() } label: {
@@ -68,14 +91,16 @@ struct DialPadView: View {
                     .disabled(!calls.audioOn)
                     .help(calls.audioOn ? (calls.recording ? "Stop recording" : "Record this call") : "Recording needs the call's sound on the Mac")
                     .accessibilityLabel(calls.recording ? "Stop recording" : "Record")
+                } else if calls.code != nil {
+                    roundButton("xmark", color: .red, label: "Cancel the code", shortcut: .cancelAction) { calls.endCode() }
                 } else {
                     Color.clear.frame(width: 64, height: 1)
                 }
                 if inCall {
                     roundButton("phone.down.fill", color: .red, label: "Hang up") { calls.end() }
                 } else {
-                    roundButton("phone.fill", color: .green, label: "Call") { call() }
-                        .disabled(number.isEmpty || hub.phoneName == nil)
+                    roundButton(calls.code == nil ? "phone.fill" : "arrow.up", color: .green, label: calls.code == nil ? "Call" : "Send answer") { go() }
+                        .disabled(typed.wrappedValue.isEmpty || hub.phoneName == nil)
                 }
                 if inCall {
                     Menu {
@@ -90,15 +115,16 @@ struct DialPadView: View {
                     .help("Quality, delay buffer and echo cancelling, changed live")
                     .accessibilityLabel("Call audio settings")
                 } else {
-                    Button { if !number.isEmpty { number.removeLast() } } label: {
+                    Button { if !typed.wrappedValue.isEmpty { typed.wrappedValue.removeLast() } } label: {
                         Image(systemName: "delete.left").font(.system(size: 20)).frame(width: 64, height: 64)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .opacity(number.isEmpty ? 0 : 1)
-                    .disabled(number.isEmpty)
+                    .opacity(typed.wrappedValue.isEmpty ? 0 : 1)
+                    .disabled(typed.wrappedValue.isEmpty)
                     .accessibilityLabel("Delete")
                 }
+            }
             }
 
             if inCall {
@@ -133,10 +159,6 @@ struct DialPadView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(24)
-        .frame(width: 290)
-        .onAppear { focused = true }
-        .onChange(of: inCall) { _, now in if !now { tones = "" } }
     }
 
     private var status: String {
@@ -145,20 +167,19 @@ struct DialPadView: View {
         case .dialing: return "Calling \(calls.who)…"
         case .active: return calls.aiTalking ? "The AI is talking with \(calls.who)" : "On a call with \(calls.who)"
         case .ringing: return "Incoming call: \(calls.who)"
-        case .idle: return "Calls go out from your phone"
+        case .idle: return calls.code?.number ?? "Calls go out from your phone"
         }
     }
 
     private func press(_ digit: String) {
-        if connected { tones += digit } else if !inCall { number += digit }
+        if connected || !inCall { typed.wrappedValue += digit }
     }
 
-    private func call() {
-        guard !number.isEmpty else { return }
-        calls.dial(number)
+    private func go() {
+        if calls.code != nil { calls.answerCode(answer) } else if !number.isEmpty { calls.dial(number) }
     }
 
-    private func roundButton(_ symbol: String, color: Color, label: String, action: @escaping () -> Void) -> some View {
+    private func roundButton(_ symbol: String, color: Color, label: String, shortcut: KeyboardShortcut = .defaultAction, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 24))
@@ -169,6 +190,46 @@ struct DialPadView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .keyboardShortcut(.defaultAction)
+        .keyboardShortcut(shortcut)
+    }
+}
+
+/// Asks which SIM a call goes out on. Return picks the one used last.
+private struct SimPicker: View {
+    @ObservedObject var calls: Calls
+    let number: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Which SIM?").font(.title3.weight(.semibold))
+            Text(number).font(.title3.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            ForEach(calls.sims) { sim in
+                let button = Button { calls.dial(number, sim: sim) } label: { Label(sim.name, systemImage: "simcard").frame(maxWidth: .infinity) }
+                if sim.id == calls.lastSim { button.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) } else { button.buttonStyle(.bordered) }
+            }
+            Button("Cancel") { calls.cancelSim() }.buttonStyle(.link).keyboardShortcut(.cancelAction)
+        }
+        .controlSize(.extraLarge)
+    }
+}
+
+/// What the network answered to a code, or that it's still working on it.
+private struct CodeReply: View {
+    let code: Calls.Code
+
+    var body: some View {
+        switch code.step {
+        case .running:
+            ProgressView("Waiting for the network…").controlSize(.small).padding(.vertical, 24)
+        case .menu, .done, .failed:
+            Text(code.text)
+                .textSelection(.enabled)
+                .foregroundStyle(code.step == .failed ? .red : .primary)
+                .multilineTextAlignment(code.text.isRightToLeft ? .trailing : .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: code.text.isRightToLeft ? .trailing : .leading)
+                .padding(12)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        }
     }
 }
