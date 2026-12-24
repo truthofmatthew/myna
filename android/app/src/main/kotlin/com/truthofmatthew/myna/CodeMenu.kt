@@ -54,8 +54,11 @@ class CodeMenu : AccessibilityService() {
             set(value) { field = value; instance?.let { s -> s.handler.post { s.last = null } } }
 
         fun answer(text: String): Boolean {
-            val root = instance?.popup() ?: return false
+            val service = instance ?: return false
+            val root = service.popup() ?: return false
             val input = root.find("$PHONE:id/input_field") ?: return false
+            // A wrong answer can bring the same menu back: once this one has closed, count that as new.
+            service.handler.postDelayed({ service.last = null }, 500)
             return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }) && root.find("android:id/button1")?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
