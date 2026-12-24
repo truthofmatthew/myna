@@ -92,6 +92,7 @@ final class Hub: ObservableObject {
             DispatchQueue.main.async {
                 Calls.shared.receive(["t": "call.state", "state": "idle"])
                 Calls.shared.receive(["t": "call.audio.ready", "on": false])
+                Calls.shared.receive(["t": "call.sims"])
                 Texts.shared.receive(["t": "sms.stopped"])
             }
         }
