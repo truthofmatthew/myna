@@ -14,7 +14,7 @@ import android.provider.Telephony
 // Android only offers the SMS role to an app with all of these: SMS and MMS delivery, a compose screen for
 // sms:/smsto: links (MessagesActivity), and "respond via message" for the incoming-call screen.
 
-/** Incoming texts, while Myna is the SMS app. Numbers on the phone's block list never get here; Android drops them. */
+/** Incoming texts, while Myna is the SMS app. Numbers on the phone's own block list never get here; Android drops them (see [Block]). */
 class SmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
@@ -24,7 +24,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                if (Block.phrase(context, body) || Block.unknown(context, address)) {
+                if (Block.isBlocked(context, address) || Block.phrase(context, body) || Block.unknown(context, address)) {
                     Local.keepBlocked(context, address, body, System.currentTimeMillis())
                     return@Thread
                 }

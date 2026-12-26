@@ -222,10 +222,15 @@ object Phone {
     fun deleteMessage(context: Context, m: Message) {
         if (!isDefault(context)) return
         if (Local.trashOn(context)) Trash.keep(context, m)
+        if (m.id < 0) return Local.deleteBlocked(context, -m.id)
         context.contentResolver.delete(uriOf(m), null, null)
     }
 
     fun uriOf(m: Message): Uri = ContentUris.withAppendedId(if (m.mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI, m.id)
+
+    /** Texts Myna set aside, as messages. Their ids are negative, so they never clash with the inbox's. */
+    fun blockedTexts(context: Context): List<Message> =
+        Local.blockedTexts(context).map { Message(-it.id, false, -1, it.address, it.body, it.date, 1, true, -1) }
 
     /**
      * Contact for a number, from one bulk read of the address book keyed by the last 9 digits (enough to match

@@ -6,13 +6,13 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
 import android.os.Bundle
-import android.provider.BlockedNumberContract.BlockedNumbers
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.truthofmatthew.myna.sms.Block
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -97,23 +97,25 @@ class BatchActivity : Activity() {
             contentResolver.update(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), read, null, null)
         }
         batch.optJSONArray("block").forEachString { number ->
-            contentResolver.insert(BlockedNumbers.CONTENT_URI, ContentValues().apply { put(BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) })
+            Block.block(this, number, true)
         }
         batch.optJSONArray("unblock").forEachString { number ->
-            contentResolver.delete(BlockedNumbers.CONTENT_URI, "${BlockedNumbers.COLUMN_ORIGINAL_NUMBER} = ?", arrayOf(number))
+            Block.block(this, number, false)
         }
-        val blocked = JSONArray()
-        contentResolver.query(BlockedNumbers.CONTENT_URI, arrayOf(BlockedNumbers.COLUMN_ORIGINAL_NUMBER), null, null, null)?.use { c ->
-            while (c.moveToNext()) blocked.put(c.getString(0))
-        }
+        val blocked = JSONArray(Block.numbers(this))
         return JSONObject().put("t", "sms.batch.done").put("id", batch.optString("id")).put("deleted", deleted).put("blocked", blocked)
     }
 
     companion object {
         /** Apps can't hand the SMS role to another app, and Samsung Messages doesn't ask for it back on its own: open Default apps. */
         fun handBack(activity: Activity) {
-            android.widget.Toast.makeText(activity, "Tap SMS app, then Samsung Messages", android.widget.Toast.LENGTH_LONG).show()
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            Thread {
+                Block.toPhone(activity) // Blocked numbers go back to the phone's list while Myna may still write it.
+                activity.runOnUiThread {
+                    android.widget.Toast.makeText(activity, "Tap SMS app, then Samsung Messages", android.widget.Toast.LENGTH_LONG).show()
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                }
+            }.start()
         }
 
         fun summary(batch: JSONObject): String {

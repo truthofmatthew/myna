@@ -192,6 +192,16 @@
             </intent-filter>
         </service>
 
+        <!-- Rejects calls from blocked numbers, once you let Myna screen calls. -->
+        <service
+            android:name=".CallScreen"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <!-- Reads and answers the phone app's pop-up for codes like *10#, dialed from the Mac. Off until you turn it on. -->
         <service
             android:name=".CodeMenu"
