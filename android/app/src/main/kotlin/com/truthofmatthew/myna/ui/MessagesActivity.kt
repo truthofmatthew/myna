@@ -202,9 +202,9 @@ class MessagesActivity : ComponentActivity() {
 val Context.activity get() = this as MessagesActivity
 
 /** Opens the chat with [numbers]; finding (or making) its conversation id asks the phone's store, so it runs in the background. */
-fun openChat(context: Context, numbers: List<String>, go: (Route) -> Unit, text: String = "", attachments: List<Uri> = emptyList()) {
+fun openChat(context: Context, numbers: List<String>, go: (Route) -> Unit, text: String = "", attachments: List<Uri> = emptyList(), focus: String? = null) {
     val main = Handler(Looper.getMainLooper())
-    Thread { val thread = Phone.threadFor(context, numbers); main.post { go(Route.Chat(thread, numbers, text, attachments)) } }.start()
+    Thread { val thread = Phone.threadFor(context, numbers); main.post { go(Route.Chat(thread, numbers, text, attachments, focus)) } }.start()
 }
 
 /** Loads [load] off the main thread, again whenever messages, settings or Myna's own data change. */

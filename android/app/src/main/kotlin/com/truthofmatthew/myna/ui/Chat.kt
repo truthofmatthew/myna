@@ -189,7 +189,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     val rows = remember(data.messages, data.scheduled) {
         data.messages.map { ChatRow.Msg(it) } + data.scheduled.map { ChatRow.Later(it) }
     }.asReversed()
-    val hits = remember(query, rows) { if (query.length < 2) emptyList() else rows.indices.filter { (rows[it] as? ChatRow.Msg)?.m?.body?.contains(query, true) == true } }
+    val hits = remember(query, rows) { if (query.length < 2) emptyList() else rows.indices.filter { (rows[it] as? ChatRow.Msg)?.m?.body?.let { b -> com.truthofmatthew.myna.sms.Words.has(b, query) } == true } }
     LaunchedEffect(route.focus, rows.size) {
         val key = route.focus ?: return@LaunchedEffect
         val at = rows.indexOfFirst { (it as? ChatRow.Msg)?.m?.key == key }

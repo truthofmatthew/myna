@@ -102,24 +102,17 @@ object Block {
     }
     private const val LOCAL = "blocked_local"
 
-    /** Whether [query] finds this blocked number: by number however it's written (0912…, +98 912…, ۰۹۱۲…), by name, or by words in its newest text. */
-    fun matches(query: String, number: String, name: String, snippet: String?): Boolean {
-        val q = fold(query.trim())
-        if (q.isEmpty() || listOfNotNull(number, name, snippet).any { fold(it).contains(q, ignoreCase = true) }) return true
-        if (q.any(Char::isLetter)) return false
-        val digits = q.filter(Char::isDigit)
-        val n = fold(number).filter(Char::isDigit)
+    /** Whether [query] finds this number, however it's written (0912…, +98 912…, ۰۹۱۲…), or its name. */
+    fun matches(query: String, number: String, name: String): Boolean {
+        if (query.isBlank() || Words.has(number, query) || Words.has(name, query)) return true
+        if (query.any(Char::isLetter)) return false
+        val digits = Words.fold(query).filter(Char::isDigit)
+        val n = Words.fold(number).filter(Char::isDigit)
         // A leading 0 or 00 stands in for the country code, which is one to three digits.
         val national = digits.trimStart('0')
         return digits.isNotEmpty() && (n.contains(digits) || digits.length >= 9 && key(n) == key(digits) ||
             digits.startsWith('0') && national.isNotEmpty() && n.indexOf(national) in 0..3)
     }
-
-    /** Persian and Arabic digits as 0-9, and Arabic ي and ك as the Persian letters, so either keyboard finds the text. */
-    private fun fold(s: String) = String(CharArray(s.length) { i ->
-        val c = s[i]
-        when { c.isDigit() -> '0' + Character.digit(c, 10); c == 'ي' || c == 'ى' -> 'ی'; c == 'ك' -> 'ک'; else -> c }
-    })
 
     fun phrase(context: Context, body: String): Boolean = Local.phrases(context).any { body.contains(it, ignoreCase = true) }
 

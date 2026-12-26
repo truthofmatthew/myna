@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BlockTest {
-    private fun finds(query: String, number: String = "+989121234567", name: String = number, snippet: String? = null) = Block.matches(query, number, name, snippet)
+    private fun finds(query: String, number: String = "+989121234567", name: String = number) = Block.matches(query, number, name)
 
     @Test
     fun findsANumberHoweverItIsTyped() {
@@ -23,7 +23,6 @@ class BlockTest {
     @Test
     fun findsNamesAndWords() {
         assertEquals(true, finds("promo", name = "PromoClub"))
-        assertEquals(true, finds("تخفیف", snippet = "تخفيف ويژه"))
         assertEquals("digits in a word aren't a number", false, finds("لغو11", number = "+981100"))
     }
 }
