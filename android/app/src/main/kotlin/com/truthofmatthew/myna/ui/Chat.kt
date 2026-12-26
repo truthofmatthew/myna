@@ -121,6 +121,7 @@ data class ChatData(
     val photo: Uri? = null,
     val pinned: Boolean = false,
     val blocked: Boolean = false,
+    val keptQuiet: Boolean = false,
     val known: Boolean = true,
     val isDefault: Boolean = true,
     val categories: List<com.truthofmatthew.myna.sms.Category> = emptyList(),
@@ -138,7 +139,9 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     var limit by remember(thread) { mutableIntStateOf(PAGE) }
     val data = live(ChatData(), thread, limit) {
         val addresses = route.addresses.ifEmpty { Phone.addressesOf(this, thread) }
-        val all = Phone.messages(this, thread, limit, addresses)
+        val blocked = addresses.size == 1 && Block.isBlocked(this, addresses[0])
+        val aside = if (blocked) Phone.blockedTexts(this).filter { Block.same(it.address, addresses[0]) } else emptyList()
+        val all = (Phone.messages(this, thread, limit, addresses) + aside).sortedBy { it.date }
         val known = addresses.size != 1 || Phone.contact(this, addresses[0]) != null
         val cats = Local.categories(this)
         val manual = Local.senderCategories(this)[com.truthofmatthew.myna.sms.Kinds.key(addresses)]
@@ -146,7 +149,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
             addresses.joinToString(" "), all.maxByOrNull { it.date }?.body.orEmpty())
         ChatData(addresses, all, Local.scheduled(this).filter { s -> s.addresses.toSet() == addresses.toSet() }, Local.starred(this), Phone.sims(this),
             addresses.associateWith { Phone.name(this, it) }, addresses.singleOrNull()?.let { Phone.contact(this, it)?.photo },
-            thread in Local.pinned(this), addresses.size == 1 && Block.isBlocked(this, addresses[0]),
+            thread in Local.pinned(this), blocked, blocked && Block.handles(this),
             known, Phone.isDefault(this), cats, category, manual != null, true)
     }
     val addresses = route.addresses.ifEmpty { data.addresses }
@@ -186,7 +189,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
     val rows = remember(data.messages, data.scheduled) {
         data.messages.map { ChatRow.Msg(it) } + data.scheduled.map { ChatRow.Later(it) }
     }.asReversed()
-    val hits = remember(query, rows) { if (query.length < 2) emptyList() else rows.indices.filter { (rows[it] as? ChatRow.Msg)?.m?.body?.contains(query, true) == true } }
+    val hits = remember(query, rows) { if (query.length < 2) emptyList() else rows.indices.filter { (rows[it] as? ChatRow.Msg)?.m?.body?.let { b -> com.truthofmatthew.myna.sms.Words.has(b, query) } == true } }
     LaunchedEffect(route.focus, rows.size) {
         val key = route.focus ?: return@LaunchedEffect
         val at = rows.indexOfFirst { (it as? ChatRow.Msg)?.m?.key == key }
@@ -265,7 +268,7 @@ fun ChatScreen(route: Route.Chat, go: (Route) -> Unit, back: () -> Unit) {
             }
         }
 
-        if (data.blocked) Text("You've blocked this number. Texts from it won't reach you.", Modifier.fillMaxWidth().background(ui.chip).padding(12.dp),
+        if (data.blocked) Text(if (data.keptQuiet) "You've blocked this number. Its texts are kept here without a notification, and its calls are rejected." else "You've blocked this number. Texts from it won't reach you.", Modifier.fillMaxWidth().background(ui.chip).padding(12.dp),
             fontSize = 13.sp, color = ui.subtext)
 
         // Messages.

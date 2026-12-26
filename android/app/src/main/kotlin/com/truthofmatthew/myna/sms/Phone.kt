@@ -165,12 +165,12 @@ object Phone {
     private fun decodeSubject(s: String) = runCatching { String(s.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) }.getOrDefault(s)
         .takeIf { !it.contains('�') } ?: s
 
-    fun search(context: Context, query: String): List<Message> {
+    fun search(context: Context, query: String, limit: Int = 300): List<Message> {
         if (query.isBlank() || !canRead(context)) return emptyList()
-        val like = "%${query.replace("%", "")}%"
-        val sms = sms(context, "body LIKE ?", arrayOf(like), 300)
+        val (where, arg) = Words.sql("body", query)
+        val sms = sms(context, where, arrayOf(arg), limit)
         val mmsIds = ArrayList<String>()
-        context.contentResolver.query(Uri.parse("content://mms/part"), arrayOf("mid"), "ct = 'text/plain' AND text LIKE ?", arrayOf(like), null)?.use { c ->
+        context.contentResolver.query(Uri.parse("content://mms/part"), arrayOf("mid"), "ct = 'text/plain' AND " + Words.sql("text", query).first, arrayOf(arg), null)?.use { c ->
             while (c.moveToNext() && mmsIds.size < 100) mmsIds += c.getLong(0).toString()
         }
         val mms = if (mmsIds.isEmpty()) emptyList() else mms(context, "_id IN (${mmsIds.joinToString(",")})", null)
@@ -222,10 +222,15 @@ object Phone {
     fun deleteMessage(context: Context, m: Message) {
         if (!isDefault(context)) return
         if (Local.trashOn(context)) Trash.keep(context, m)
+        if (m.id < 0) return Local.deleteBlocked(context, -m.id)
         context.contentResolver.delete(uriOf(m), null, null)
     }
 
     fun uriOf(m: Message): Uri = ContentUris.withAppendedId(if (m.mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI, m.id)
+
+    /** Texts Myna set aside, as messages. Their ids are negative, so they never clash with the inbox's. */
+    fun blockedTexts(context: Context, query: String = ""): List<Message> =
+        Local.blockedTexts(context).filter { query.isEmpty() || Words.has(it.body, query) }.map { Message(-it.id, false, -1, it.address, it.body, it.date, 1, true, -1) }
 
     /**
      * Contact for a number, from one bulk read of the address book keyed by the last 9 digits (enough to match

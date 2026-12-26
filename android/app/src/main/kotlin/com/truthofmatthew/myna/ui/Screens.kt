@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.sp
 import com.truthofmatthew.myna.MainActivity
 import com.truthofmatthew.myna.sms.Block
 import com.truthofmatthew.myna.sms.Contact
-import com.truthofmatthew.myna.sms.Conversation
 import com.truthofmatthew.myna.sms.Local
 import com.truthofmatthew.myna.sms.Message
 import com.truthofmatthew.myna.sms.Phone
@@ -76,7 +75,7 @@ import com.truthofmatthew.myna.sms.Trash
 @Composable
 private fun Page(title: String, back: () -> Unit, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
                  body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         TopBar(title, back, actions)
         LazyColumn(Modifier.fillMaxSize(), content = body)
     }
@@ -158,9 +157,10 @@ fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
     val conversations = live(emptyList<Item>(), settled) {
         val query = settled
         if (query.isBlank()) emptyList() else Phone.conversations(this).map { c -> Item(c, Phone.title(this, c.addresses), null, false, null, -1) }
-            .filter { it.title.contains(query, true) || it.c.addresses.any { a -> a.contains(query) } }
+            .filter { it.c.addresses.any { a -> Block.matches(query, a, it.title) } }
     }
     val messages = live(emptyList<Message>(), settled) { if (settled.length < 2) emptyList() else Phone.search(this, settled) }
+    val blocked = live(emptyList<Message>(), settled) { if (settled.length < 2) emptyList() else Phone.blockedTexts(this, settled).take(300) }
     androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().background(ui.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         TopBar("", back) {
@@ -178,17 +178,25 @@ fun SearchScreen(go: (Route) -> Unit, back: () -> Unit) {
                 item { SectionLabel("Messages (${messages.size})") }
                 items(messages, key = { it.key }) { m -> MessageRow(m, query) { go(Route.Chat(m.thread, emptyList(), focus = m.key)) } }
             }
-            if (query.length > 1 && conversations.isEmpty() && messages.isEmpty()) item { Empty("No results found") }
+            if (blocked.isNotEmpty()) {
+                item { SectionLabel("Blocked messages (${blocked.size})") }
+                items(blocked, key = { it.key }) { m -> MessageRow(m, query) { openChat(context, listOf(m.address), go, focus = m.key) } }
+            }
+            if (query.length > 1 && conversations.isEmpty() && messages.isEmpty() && blocked.isEmpty()) item { Empty("No results found") }
         }
     }
 }
+
+/** [body] from just before the word that was searched for, when that word comes late. */
+private fun around(body: String, query: String): String =
+    com.truthofmatthew.myna.sms.Words.at(body, query).let { i -> if (i > 25) "…" + body.substring(i - 15) else body }
 
 @Composable
 private fun MessageRow(m: Message, query: String?, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val context = LocalContext.current
     ListRow(Phone.name(context, m.address.substringBefore(',')),
         m.body.ifEmpty { if (m.parts.isNotEmpty()) "Attachment" else "" }.let { b ->
-            if (query.isNullOrBlank()) b else b.indexOf(query, ignoreCase = true).let { i -> if (i > 40) "…" + b.substring(i - 30) else b }
+            if (query.isNullOrBlank()) b else around(b, query)
         }.take(160) + "\n" + shortTime(context, m.date),
         onLong = onLong, onClick = onClick)
 }
@@ -281,7 +289,7 @@ private fun restoreAll(context: android.content.Context, list: List<Trash.Item>)
 // Block numbers and spam.
 
 /** A blocked number with its newest message, for the Blocked list. */
-data class BlockedRow(val number: String, val name: String, val date: Long?, val snippet: String?)
+data class BlockedRow(val number: String, val name: String, val date: Long?, val snippet: String?, val focus: String? = null)
 
 @Composable
 fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
@@ -289,25 +297,38 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     // Names and each number's newest message are looked up here, off the main thread. Newest first, like the
     // conversation list, so the latest senders are on top; numbers that never texted go last.
     val numbers = live(emptyList<BlockedRow>()) {
-        fun key(n: String) = n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
-        val newest = HashMap<String, Conversation>()
-        Phone.conversations(this).filter { it.addresses.size == 1 }.forEach { c -> newest.putIfAbsent(key(c.addresses[0]), c) }
-        Block.numbers(this).map { n -> val c = newest[key(n)]; BlockedRow(n, Phone.name(this, n), c?.date, c?.snippet) }
+        val newest = HashMap<String, Pair<Long, String>>()
+        fun seen(address: String, date: Long, text: String) { newest.merge(Block.key(address), date to text) { a, b -> if (b.first > a.first) b else a } }
+        Phone.conversations(this).filter { it.addresses.size == 1 }.forEach { seen(it.addresses[0], it.date, it.snippet) }
+        Phone.blockedTexts(this).forEach { seen(it.address, it.date, it.body) }
+        Block.numbers(this).map { n -> val c = newest[Block.key(n)]; BlockedRow(n, Phone.name(this, n), c?.first, c?.second) }
             .sortedWith(compareByDescending<BlockedRow> { it.date ?: 0L }.thenBy { it.number })
     }
     val phrases = live(emptyList<String>()) { Local.phrases(this) }
     val texts = live(emptyList<com.truthofmatthew.myna.sms.BlockedText>()) { Local.blockedTexts(this) }
     val isDefault = live(true) { Phone.isDefault(this) }
+    val handles = live(true) { Block.handles(this) }
     val flag = flags()
     var addNumber by remember { mutableStateOf(false) }
     var addPhrase by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
-    val digits = find.filter(Char::isDigit)
-    val shownNumbers = if (find.isBlank()) numbers else numbers.filter { (n, name) ->
-        (digits.isNotEmpty() && n.filter(Char::isDigit).contains(digits)) || name.contains(find, ignoreCase = true) || n.contains(find)
+    // Words are looked for in every text from a blocked number, not just its newest, once typing pauses.
+    var settled by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(find) { kotlinx.coroutines.delay(300); settled = find.trim() }
+    val found = live(emptyMap<String, Message>(), settled) {
+        if (settled.length < 2) emptyMap() else (Phone.search(this, settled, limit = 0) + Phone.blockedTexts(this, settled))
+            .sortedByDescending { it.date }.groupBy { Block.key(it.address) }.mapValues { it.value.first() }
+    }
+    val shownNumbers = remember(numbers, find, found) {
+        if (find.isBlank()) numbers else numbers.mapNotNull { r ->
+            val m = found[Block.key(r.number)]
+            // The row shows the text that has the word, so you can see why it's there.
+            if (m != null) r.copy(date = m.date, snippet = around(m.body, settled), focus = m.key) else r.takeIf { Block.matches(find, it.number, it.name) }
+        }.sortedByDescending { it.date ?: 0L }
     }
     Page("Block numbers and spam", back) {
         if (!isDefault) item { Banner("Myna isn't your default messaging app", "Numbers you block here are hidden in Myna. Make Myna the default to block them for the whole phone and see the phone's own block list.", "Set as default") { context.activity.becomeDefault() } }
+        else if (!handles) item { Banner("See texts from blocked numbers", "Right now the phone deletes them before Myna gets them. Let Myna screen calls too, and it keeps those texts here without a notification and still rejects the calls.", "Turn on") { context.activity.screenCalls() } }
         item { CardGroup { SwitchRow("Block unknown senders", "Set aside texts from numbers that aren't in your contacts.", flag(Local.BLOCK_UNKNOWN, false)) { Local.setFlag(context, Local.BLOCK_UNKNOWN, it) } } }
         item { SectionLabel("Blocked numbers (${numbers.size})") }
         if (numbers.size > 8) item {
@@ -320,7 +341,7 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
         item(key = "add-number") {
             Column(Modifier.cardItem(first = true, last = shownNumbers.isEmpty())) { ListRow("Add number", icon = Ic.Add) { addNumber = true } }
         }
-        itemsIndexed(shownNumbers, key = { _, it -> "blocked-" + it.number }) { i, (n, name, date, snippet) ->
+        itemsIndexed(shownNumbers, key = { _, it -> "blocked-" + it.number }) { i, (n, name, date, snippet, focus) ->
             Column(Modifier.cardItem(first = false, last = i == shownNumbers.lastIndex)) {
                 Divider()
                 // Tap a number to read its messages, like any conversation.
@@ -328,9 +349,10 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
                     snippet?.replace('\n', ' ')?.take(60)).joinToString(" · ").ifEmpty { "No messages" }
                 ListRow(name, summary, trailing = {
                     IconButton({ Thread { Block.block(context, n, false) }.start() }) { Icon(Ic.Close, "Unblock", tint = ui.subtext) }
-                }) { openChat(context, listOf(n), go) }
+                }) { openChat(context, listOf(n), go, focus = focus) }
             }
         }
+        if (find.isNotBlank() && shownNumbers.isEmpty()) item { Hint("No blocked numbers match") }
         item { SectionLabel("Blocked phrases") }
         item {
             CardGroup {

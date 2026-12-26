@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.BlockedNumberContract
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -52,8 +51,7 @@ object Mms {
         if (n.type == Pdu.DELIVERY_IND) return
         if (n.type != Pdu.NOTIFICATION_IND || n.contentLocation == null) return
         val from = n.from ?: ""
-        if (from.isNotEmpty() && runCatching { BlockedNumberContract.isBlocked(context, from) }.getOrDefault(false)) return
-        if (Block.unknown(context, from)) { Local.keepBlocked(context, from, "MMS", System.currentTimeMillis()); return }
+        if (from.isNotEmpty() && Block.isBlocked(context, from) || Block.unknown(context, from)) { Local.keepBlocked(context, from, "MMS", System.currentTimeMillis()); return }
         val r = context.contentResolver
         // Duplicate pushes happen; the transaction id tells.
         r.query(Telephony.Mms.CONTENT_URI, arrayOf("_id"), "tr_id = ?", arrayOf(n.transactionId ?: ""), null)?.use { if (it.count > 0) return }

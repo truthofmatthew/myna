@@ -92,8 +92,8 @@ fun HomeScreen(go: (Route) -> Unit) {
         val cats = Local.categories(this)
         val filed = Local.senderCategories(this)
         // Blocked senders' conversations leave the list; Block numbers and spam still opens them.
-        val blocked = Block.numbers(this).map { it.filter(Char::isDigit).takeLast(9).ifEmpty { it } }.toSet()
-        val items = Phone.conversations(this).filterNot { c -> c.addresses.size == 1 && c.addresses[0].filter(Char::isDigit).takeLast(9).ifEmpty { c.addresses[0] } in blocked }.map { c ->
+        val blocked = Block.Listed(Block.numbers(this))
+        val items = Phone.conversations(this).filterNot { c -> c.addresses.size == 1 && c.addresses[0] in blocked }.map { c ->
             val contact = if (c.addresses.size == 1) Phone.contact(this, c.addresses[0]) else null
             val known = contact != null || (c.addresses.size > 1 && c.addresses.any { Phone.contact(this, it) != null })
             val sender = Kinds.key(c.addresses)

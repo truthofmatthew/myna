@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import com.truthofmatthew.myna.Batch
+import com.truthofmatthew.myna.BatchActivity
 import com.truthofmatthew.myna.Clip
 import com.truthofmatthew.myna.sms.Local
 import com.truthofmatthew.myna.sms.Notify
@@ -63,7 +64,7 @@ class MessagesActivity : ComponentActivity() {
         override fun onChange(selfChange: Boolean) { handler.removeCallbacks(bump); handler.postDelayed(bump, 300) }
     }
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Phone.isDefault(this)) { Batch.setTemporary(this, false); Thread { com.truthofmatthew.myna.sms.Block.syncToPhone(this) }.start() }
+        if (Phone.isDefault(this)) { Batch.setTemporary(this, false); Thread { com.truthofmatthew.myna.sms.Block.sync(this) }.start() }
         Local.changed()
     }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Phone.forgetNames(); Local.changed() }
@@ -122,6 +123,8 @@ class MessagesActivity : ComponentActivity() {
         super.onStart()
         contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
         com.truthofmatthew.myna.LinkService.wake()
+        // A role may have changed in the phone's settings since last time.
+        Thread { com.truthofmatthew.myna.sms.Block.sync(this) }.start()
         Local.changed()
     }
 
@@ -179,10 +182,10 @@ class MessagesActivity : ComponentActivity() {
     }
 
     /** Apps can't give the SMS role away; Default apps is where the user picks Samsung Messages again. */
-    fun handBack() {
-        android.widget.Toast.makeText(this, "Tap SMS app, then Samsung Messages", android.widget.Toast.LENGTH_LONG).show()
-        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-    }
+    fun handBack() = BatchActivity.handBack(this)
+
+    /** With this role Myna can keep the block list itself (see [com.truthofmatthew.myna.sms.Block]). */
+    fun screenCalls() = roleRequest.launch(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
 
     companion object {
         /** The chat on screen, whose new messages need no notification. */
@@ -199,9 +202,9 @@ class MessagesActivity : ComponentActivity() {
 val Context.activity get() = this as MessagesActivity
 
 /** Opens the chat with [numbers]; finding (or making) its conversation id asks the phone's store, so it runs in the background. */
-fun openChat(context: Context, numbers: List<String>, go: (Route) -> Unit, text: String = "", attachments: List<Uri> = emptyList()) {
+fun openChat(context: Context, numbers: List<String>, go: (Route) -> Unit, text: String = "", attachments: List<Uri> = emptyList(), focus: String? = null) {
     val main = Handler(Looper.getMainLooper())
-    Thread { val thread = Phone.threadFor(context, numbers); main.post { go(Route.Chat(thread, numbers, text, attachments)) } }.start()
+    Thread { val thread = Phone.threadFor(context, numbers); main.post { go(Route.Chat(thread, numbers, text, attachments, focus)) } }.start()
 }
 
 /** Loads [load] off the main thread, again whenever messages, settings or Myna's own data change. */

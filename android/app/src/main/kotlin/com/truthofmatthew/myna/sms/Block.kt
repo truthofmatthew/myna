@@ -1,57 +1,118 @@
 package com.truthofmatthew.myna.sms
 
+import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.provider.BlockedNumberContract
 import android.provider.BlockedNumberContract.BlockedNumbers
 import android.provider.Telephony
+import com.truthofmatthew.myna.Batch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /**
- * Blocked numbers live in the phone's shared block list (calls and texts, same list Samsung uses). Only the default
- * SMS or phone app may read or change it. Phrases and "unknown senders" are Myna's own filters.
+ * The phone has one shared block list for calls and texts, but Android throws away texts from numbers on it before any
+ * app sees them. So once Myna is both the SMS app and the call screening app, it keeps the numbers itself: calls are
+ * still rejected ([CallScreen]) and texts are set aside without a notification. Otherwise the phone's list does the job.
+ * Phrases and "unknown senders" are Myna's own filters.
  */
 object Block {
     /** The phone's block list (readable only by the default SMS app) plus Myna's own. */
-    fun numbers(context: Context): List<String> = (runCatching {
-        buildList {
-            context.contentResolver.query(BlockedNumbers.CONTENT_URI, arrayOf(BlockedNumbers.COLUMN_ORIGINAL_NUMBER), null, null, null)?.use { c ->
-                while (c.moveToNext()) add(c.getString(0))
-            }
-        }
-    }.getOrDefault(emptyList()) + local(context)).distinctBy { key(it) }
+    fun numbers(context: Context): List<String> = (onPhone(context).values + local(context)).distinct()
 
     fun isBlocked(context: Context, number: String) =
-        local(context).any { key(it) == key(number) } || runCatching { BlockedNumberContract.isBlocked(context, number) }.getOrDefault(false)
+        number in Listed(local(context)) || runCatching { BlockedNumberContract.isBlocked(context, number) }.getOrDefault(false)
+
+    /** Whether Myna does the blocking itself, for texts and calls. Not while it's the SMS app only to apply a batch from the Mac. */
+    fun handles(context: Context) = Phone.isDefault(context) && !Batch.temporary(context) &&
+        context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
 
     /**
-     * Blocks phone-wide when Myna is the default SMS app. Otherwise Android won't let Myna touch the phone's list, so
-     * the number goes on Myna's own: its conversation leaves Myna's list, and the phone-wide block happens once Myna
-     * becomes the default. Returns true when the phone itself now blocks the number.
+     * Blocks calls and texts when Myna is the default SMS app. Otherwise Android won't let Myna touch the phone's list, so
+     * the number goes on Myna's own: its conversation leaves Myna's list, and the full block happens once Myna
+     * becomes the default. Returns true when calls and texts are both blocked now.
      */
+    @Synchronized
     fun block(context: Context, number: String, on: Boolean): Boolean {
-        val phoneWide = Phone.isDefault(context) && runCatching {
-            if (on) context.contentResolver.insert(BlockedNumbers.CONTENT_URI, ContentValues().apply { put(BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) })
+        val mineOnly = on && handles(context)
+        val phoneWide = !mineOnly && Phone.isDefault(context) && runCatching {
+            if (on) context.contentResolver.insert(BlockedNumbers.CONTENT_URI, row(number))
             else BlockedNumberContract.unblock(context, number)
         }.isSuccess
-        val mine = local(context).filterNot { key(it) == key(number) }.toMutableSet()
+        val mine = local(context).filterNot { same(it, number) }.toMutableSet()
         if (on && !phoneWide) mine += number
         Local.prefs(context).edit().putStringSet(LOCAL, mine).apply()
         Local.changed()
-        return phoneWide
+        return mineOnly || phoneWide
     }
 
-    /** Moves Myna's own blocks to the phone's list, once Myna is the default SMS app. */
-    fun syncToPhone(context: Context) {
-        if (!Phone.isDefault(context)) return
-        local(context).forEach { block(context, it, true) }
+    /** Puts every blocked number where it now belongs: with Myna when it [handles] blocking, else on the phone's list. */
+    @Synchronized
+    fun sync(context: Context) {
+        if (!handles(context)) return toPhone(context)
+        val phone = onPhone(context)
+        if (phone.isEmpty()) return
+        // Saved to disk before anything leaves the phone's list, so no number can get lost in between.
+        if (!Local.prefs(context).edit().putStringSet(LOCAL, local(context) + phone.values).commit()) return
+        phone.keys.chunked(500).forEach { context.contentResolver.delete(BlockedNumbers.CONTENT_URI, "${BlockedNumbers.COLUMN_ID} IN (${it.joinToString(",")})", null) }
+        Local.changed()
     }
+
+    /** Moves Myna's blocks to the phone's list, which Samsung Messages uses. Only works while Myna is the default SMS app. */
+    @Synchronized
+    fun toPhone(context: Context) {
+        val mine = local(context)
+        if (mine.isEmpty() || !Phone.isDefault(context)) return
+        val there = onPhone(context).values.toSet()
+        runCatching { context.contentResolver.bulkInsert(BlockedNumbers.CONTENT_URI, (mine - there).map(::row).toTypedArray()) }
+        val now = onPhone(context).values.toSet()
+        Local.prefs(context).edit().putStringSet(LOCAL, mine - now).commit()
+        Local.changed()
+    }
+
+    private fun row(number: String) = ContentValues().apply { put(BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) }
+
+    private fun onPhone(context: Context): Map<Long, String> = runCatching {
+        buildMap {
+            context.contentResolver.query(BlockedNumbers.CONTENT_URI, arrayOf(BlockedNumbers.COLUMN_ID, BlockedNumbers.COLUMN_ORIGINAL_NUMBER), null, null, null)?.use { c ->
+                while (c.moveToNext()) c.getString(1)?.let { put(c.getLong(0), it) }
+            }
+        }
+    }.getOrDefault(emptyMap())
 
     private fun local(context: Context): Set<String> = Local.prefs(context).getStringSet(LOCAL, emptySet()).orEmpty()
-    private fun key(n: String) = n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
+
+    /** Groups a sender's texts whatever the number's format. A name like "Bank 1" stays a name. */
+    fun key(n: String) = if (n.any(Char::isLetter)) n.trim().lowercase() else n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
+
+    /** The same number with or without its country code (0912…, +98 912…). The last digits alone don't do: +98 1000 1234567 isn't +98 2000 1234567. */
+    fun same(a: String, b: String): Boolean {
+        val x = a.filter(Char::isDigit).trimStart('0'); val y = b.filter(Char::isDigit).trimStart('0')
+        if (x.isEmpty() || y.isEmpty() || (a + b).any(Char::isLetter)) return a.trim().equals(b.trim(), ignoreCase = true)
+        val (short, long) = if (x.length < y.length) x to y else y to x
+        return short == long || short.length >= 7 && long.length - short.length <= 3 && long.endsWith(short)
+    }
+
+    /** [numbers], quick to look up in. */
+    class Listed(numbers: Collection<String>) {
+        private val byEnd = numbers.groupBy(::end)
+        operator fun contains(number: String) = byEnd[end(number)].orEmpty().any { same(it, number) }
+        private fun end(n: String) = if (n.any(Char::isLetter)) n.trim().lowercase() else n.filter(Char::isDigit).trimStart('0').takeLast(7).ifEmpty { n.trim() }
+    }
     private const val LOCAL = "blocked_local"
+
+    /** Whether [query] finds this number, however it's written (0912…, +98 912…, ۰۹۱۲…), or its name. */
+    fun matches(query: String, number: String, name: String): Boolean {
+        if (query.isBlank() || Words.has(number, query) || Words.has(name, query)) return true
+        if (query.any(Char::isLetter)) return false
+        val digits = Words.fold(query).filter(Char::isDigit)
+        val n = Words.fold(number).filter(Char::isDigit)
+        // A leading 0 or 00 stands in for the country code, which is one to three digits.
+        val national = digits.trimStart('0')
+        return digits.isNotEmpty() && (n.contains(digits) || digits.length >= 9 && key(n) == key(digits) ||
+            digits.startsWith('0') && national.isNotEmpty() && n.indexOf(national) in 0..3)
+    }
 
     fun phrase(context: Context, body: String): Boolean = Local.phrases(context).any { body.contains(it, ignoreCase = true) }
 
