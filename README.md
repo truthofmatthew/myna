@@ -115,7 +115,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 ## Known limits
 
 - **Call audio on the Mac needs a USB step** after each phone restart (Myna menu › **Set Up Call Audio…**). Without it, calls are controlled from the Mac but heard on the phone.
-- **Copying on the phone isn't automatic.** Android 10 and later don't let a background app read the clipboard, so phone-to-Mac takes one tap. Pictures are capped at 16 MB, and over Bluetooth a big one takes a while.
+- **Copying on the phone isn't automatic.** Android 10 and later don't let a background app read the clipboard, so phone-to-Mac takes one tap. Pictures are capped at 16 MB, and they go over Wi-Fi or the phone's hotspot when the Mac is on it. Over Bluetooth alone a big one takes a while; a notification shows how far it is.
 - **One-time codes arrive late on the Mac** unless Myna is the phone's default SMS app: Android 17 hides texts containing one-time codes from other apps for three hours.
 - **Picture messages (MMS) aren't reliable yet.** Myna shows the picture messages already on the phone and has its own MMS sender, but on the test phone Android's MMS service couldn't get a mobile data connection, so sending failed. Until that's fixed, send pictures from Samsung Messages, or turn on **Send as SMS only**.
 - **No RCS chat.** Android only lets Google's and Samsung's own apps use it.

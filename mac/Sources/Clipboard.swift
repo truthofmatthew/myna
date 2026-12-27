@@ -48,15 +48,17 @@ final class Clipboard {
         return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 
-    func receive(_ m: [String: Any]) {
-        guard UserDefaults.standard.bool(forKey: Self.syncKey) else { return }
+    /// False if sync is off or the clip can't be read, so the phone can say so.
+    func receive(_ m: [String: Any]) -> Bool {
+        guard UserDefaults.standard.bool(forKey: Self.syncKey) else { return false }
         if let text = m["text"] as? String {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
         } else if let base64 = m["image"] as? String, let data = Data(base64Encoded: base64), let image = NSImage(data: data) {
             pasteboard.clearContents()
             pasteboard.writeObjects([image])
-        } else { return }
+        } else { return false }
         count = pasteboard.changeCount  // ours, so check() doesn't send it back
+        return true
     }
 }

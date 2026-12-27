@@ -68,10 +68,15 @@ final class Hub: ObservableObject {
             if !self.audioViewers.isEmpty { link.send(message: ["t": "mic", "on": true]) }
             DispatchQueue.main.async { Texts.shared.syncWithPhone() }  // after the publish above sets phoneName
         }
-        link.onMessage = { [weak self] m in
+        link.onMessage = { [weak self, weak link] m in
             if let t = m["t"] as? String, t.hasPrefix("sms.") { return DispatchQueue.main.async { Texts.shared.receive(m) } }
             if let t = m["t"] as? String, t.hasPrefix("call.") { return DispatchQueue.main.async { Calls.shared.receive(m) } }
-            if m["t"] as? String == "clip" { return DispatchQueue.main.async { Clipboard.shared.receive(m) } }
+            if m["t"] as? String == "clip" {
+                return DispatchQueue.main.async {
+                    let ok = Clipboard.shared.receive(m)
+                    self?.queue.async { link?.send(message: ["t": "clip.got", "ok": ok]) }
+                }
+            }
             guard let self, m["t"] as? String == "video",
                   let w = m["w"] as? Int, let h = m["h"] as? Int, let rotation = m["rotation"] as? Int else { return }
             let packet = Self.header(UInt64(0x8000_0000 | UInt32(rotation)) << 32 | UInt64(w), size: UInt32(h))

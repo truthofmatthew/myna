@@ -48,8 +48,9 @@ object Clip {
         LinkService.clipArrived(context, "A picture")
     }
 
-    /** Needs window focus when it reads the clipboard; the caller toasts the result. */
+    /** Needs window focus when it reads the clipboard; the caller toasts what this returns, and a toast follows once the Mac answers. */
     fun toMac(context: Context, text: CharSequence? = null, image: Uri? = null, onlyIfNew: Boolean = false, onSent: () -> Unit = {}): String? {
+        val app = context.applicationContext
         val resolver = context.contentResolver
         val item = if (text == null && image == null)
             context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) else null
@@ -67,9 +68,21 @@ object Clip {
             message.put("image", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("mime", resolver.getType(picture))
         } else message.put("text", clip)
         last = key
-        Thread { if (LinkService.sendToMac(message)) onSent() }.start()
-        return if (picture != null) "Picture sent to your Mac" else "Sent to your Mac"
+        Thread {
+            val got = LinkService.sendClip(message)
+            if (got == Got.YES) onSent() else if (last == key) last = null
+            val result = when (got) {
+                Got.YES -> if (picture != null) "Picture is on your Mac, ready to paste" else "Sent to your Mac"
+                Got.REFUSED -> "Your Mac didn't take it. Check that clipboard sharing is on in Myna's settings there."
+                Got.NO -> "Couldn't send it to your Mac. Try again."
+            }
+            if (!onlyIfNew) app.mainExecutor.execute { Toast.makeText(app, result, Toast.LENGTH_SHORT).show() }
+        }.start()
+        return if (picture != null) "Sending the picture to your Mac" else null
     }
+
+    /** What the Mac said about a clip: on its clipboard, turned down, or nothing. */
+    enum class Got { YES, REFUSED, NO }
 }
 
 /** Invisible: sends the selected or shared text or picture, or the clipboard when opened from the tile, then closes. */
