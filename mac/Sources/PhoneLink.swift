@@ -20,6 +20,7 @@ final class PhoneLink {
     private var greeted = false
     private var closed = false
     private var lastHeard = Date()
+    private var partial = Data()
     private var pinger: DispatchSourceTimer?
 
     static let maxFrame = 24 << 20  // room for a clipboard image as base64 in JSON
@@ -87,11 +88,13 @@ final class PhoneLink {
     private func dispatch(_ type: UInt8, _ body: Data) {
         if !greeted {
             // The first frame proves the phone holds the pairing key.
-            guard type == 1, let m = try? JSONSerialization.jsonObject(with: body) as? [String: Any], m["t"] as? String == "hello"
-            else { return close() }
+            guard type == 1, let m = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return close() }
+            // A picture can come on a connection of its own, over Wi-Fi while Bluetooth stays the main one.
+            if m["t"] as? String == "clip" { onMessage?(m); return }
+            guard m["t"] as? String == "hello" else { return close() }
             greeted = true
             startPinging()
-            send(message: ["t": "caps", "deflate": true])
+            send(message: ["t": "caps", "deflate": true, "clips": true])
             onHello?(m["name"] as? String ?? "Phone")
             return
         }
@@ -147,11 +150,17 @@ final class PhoneLink {
         return try! AES.GCM.Nonce(data: Data(count: 4) + Data(bytes: &be, count: 8))
     }
 
+    /// Every piece counts as hearing from the phone: a picture over Bluetooth takes longer than the 30 seconds of silence allowed.
     private func read(_ count: Int, _ done: @escaping (Data) -> Void) {
-        connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, isComplete, error in
-            guard let data, data.count == count, error == nil else { self?.close(); return }
-            done(data)
-            if isComplete && data.isEmpty { self?.close() }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: min(count - partial.count, 1 << 18)) { [weak self] data, _, _, error in
+            guard let self else { return }
+            guard let data, !data.isEmpty, error == nil else { return self.close() }
+            self.lastHeard = Date()
+            self.partial.append(data)
+            guard self.partial.count == count else { return self.read(count, done) }
+            let all = self.partial
+            self.partial = Data()
+            done(all)
         }
     }
 }

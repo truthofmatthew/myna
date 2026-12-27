@@ -84,14 +84,7 @@ class LinkService : Service() {
         while (running) {
             val pairing = Pairing.load(this) ?: run { setStatus("Not paired"); stopSelf(); return }
             // The Mac is only reachable on the local network; never let Android send this over mobile data.
-            val cm = getSystemService(ConnectivityManager::class.java)
-            @Suppress("DEPRECATION") // allNetworks is the simplest way to pick the Wi-Fi network once
-            // Samsung keeps extra, restricted Wi-Fi networks (Quick Share and the like); binding to one fails with EPERM.
-            val wifi = cm.allNetworks.firstOrNull {
-                cm.getNetworkCapabilities(it)?.run {
-                    hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
-                } == true
-            }
+            val wifi = wifiNetwork()
             try {
                 setStatus("Connecting to ${pairing.name}")
                 // Bluetooth first: it carries texts and calls and doesn't drop with the Wi-Fi. The camera needs Wi-Fi.
@@ -139,6 +132,35 @@ class LinkService : Service() {
         }
     }
 
+    private fun wifiNetwork(): android.net.Network? {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION") // allNetworks is the simplest way to pick the Wi-Fi network once
+        // Samsung keeps extra, restricted Wi-Fi networks (Quick Share and the like); binding to one fails with EPERM.
+        return cm.allNetworks.firstOrNull {
+            cm.getNetworkCapabilities(it)?.run {
+                hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            } == true
+        }
+    }
+
+    /**
+     * Sends a picture over Wi-Fi or the hotspot on a connection of its own, while Bluetooth stays the main one; null if
+     * the Mac isn't reachable that way.
+     */
+    private fun clipOverWifi(message: JSONObject): Clip.Got? {
+        val pairing = Pairing.load(this) ?: return null
+        val wifi = wifiNetwork()
+        if (wifi == null && hotspots().isEmpty()) return null
+        return runCatching {
+            connectWifi(pairing, wifi)?.use { l ->
+                l.sendMessage(message)
+                var answer: JSONObject
+                do answer = JSONObject(String(l.receive().second)) while (answer.optString("t") != "clip.got")
+                got(answer)
+            }
+        }.onFailure { Log.i(TAG, "picture over Wi-Fi: $it") }.getOrNull()
+    }
+
     /** Connects over Wi-Fi or the phone's hotspot; null if the Mac isn't reachable that way. */
     private fun connectWifi(pairing: Pairing, wifi: android.net.Network?): Link? {
         val address = discover(pairing) ?: findOnHotspot(pairing.port) ?: InetSocketAddress(pairing.host, pairing.port)
@@ -165,7 +187,8 @@ class LinkService : Service() {
         when (t) {
             "ping" -> l.sendMessage(JSONObject().put("t", "pong"))
             "clip" -> Clip.fromMac(this, message)
-            "caps" -> l.deflate = message.optBoolean("deflate")
+            "clip.got" -> answers.offer(got(message))
+            "caps" -> { l.deflate = message.optBoolean("deflate"); l.clips = message.optBoolean("clips") }
             "camera" -> {
                 camera?.stop(); camera = null
                 wantCamera = message.optBoolean("on")
@@ -197,10 +220,7 @@ class LinkService : Service() {
      * hotspot's subnet. The handshake that follows still proves it's the paired Mac.
      */
     private fun findOnHotspot(port: Int): InetSocketAddress? {
-        val subnets = java.net.NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && (it.name.startsWith("swlan") || it.name.startsWith("ap") || it.name.startsWith("softap")) }
-            .flatMap { it.interfaceAddresses }
-            .filter { it.address is java.net.Inet4Address && it.networkPrefixLength >= 24 }
+        val subnets = hotspots()
         if (subnets.isEmpty()) return null
         val pool = java.util.concurrent.Executors.newFixedThreadPool(32)
         try {
@@ -219,6 +239,12 @@ class LinkService : Service() {
             pool.shutdownNow()
         }
     }
+
+    /** The subnets of this phone's own hotspot, if it's on. */
+    private fun hotspots() = java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && (it.name.startsWith("swlan") || it.name.startsWith("ap") || it.name.startsWith("softap")) }
+        .flatMap { it.interfaceAddresses }
+        .filter { it.address is java.net.Inet4Address && it.networkPrefixLength >= 24 }
 
     /** Finds the paired Mac over Bonjour by its id; null if it doesn't show up within 3 s. */
     private fun discover(pairing: Pairing): InetSocketAddress? {
@@ -291,6 +317,20 @@ class LinkService : Service() {
 
         /** For parts of the app outside the connection loop; dropped if the Mac isn't connected. */
         fun sendToMac(message: JSONObject) = runCatching { active!!.sendMessage(message) }.isSuccess
+
+        private val answers = java.util.concurrent.LinkedBlockingQueue<Clip.Got>()
+        private fun got(answer: JSONObject) = if (answer.optBoolean("ok")) Clip.Got.YES else Clip.Got.REFUSED
+
+        /** Sends a clip and waits for the Mac's answer; one at a time, so an answer belongs to the clip before it. */
+        @Synchronized fun sendClip(message: JSONObject): Clip.Got {
+            val link = active ?: return Clip.Got.NO
+            if (link.bluetooth && link.clips && message.has("image")) instance?.clipOverWifi(message)?.let { return it }
+            answers.clear()
+            if (runCatching { link.sendMessage(message) }.isFailure) return Clip.Got.NO
+            if (!link.clips) return Clip.Got.YES  // a Mac before 0.3.10 doesn't answer
+            // Bluetooth still holds the end of a big picture when the send returns.
+            return answers.poll(60, TimeUnit.SECONDS) ?: Clip.Got.NO
+        }
         val connected get() = active != null
 
         /** Android won't run the connection without a notification; quiet posts it to a channel the person turns off. */

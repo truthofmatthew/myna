@@ -68,10 +68,10 @@ Phone → Mac:
 Mac → phone:
 
 - `{"t":"camera","on":true,"camera":"front"}`: start (or switch) the camera; `"camera":"back"` for the back camera. `{"t":"camera","on":false}` stops it.
-- `{"t":"caps","deflate":true}`: sent right after the phone's `hello`: the Mac reads type 4 frames. A phone that never gets it sends only type 1.
+- `{"t":"caps","deflate":true,"clips":true}`: sent right after the phone's `hello`: the Mac reads type 4 frames, and answers clips (see Clipboard). A phone that never gets `deflate` sends only type 1.
 - `{"t":"keyframe"}`: send a key frame now (a new viewer joined).
 - `{"t":"mic","on":true}` / `{"t":"mic","on":false}`.
-- `{"t":"ping"}`: every 10 s. The phone answers `{"t":"pong"}`. Either side drops the connection after 30 s of silence.
+- `{"t":"ping"}`: every 10 s. The phone answers `{"t":"pong"}`. Either side drops the connection after 30 s of silence. Part of a frame counts as being heard, and the phone also sends `pong` every 10 s while a long frame is arriving, so a picture over Bluetooth doesn't look like silence.
 
 ## Text messages
 
@@ -155,6 +155,8 @@ Both ways: `{"t":"clip","text":"…"}` or `{"t":"clip","image":"<base64>","mime"
 
 - **Mac → phone** is automatic: the Mac checks `NSPasteboard.changeCount` once a second, which never triggers macOS's paste prompt, and reads the clipboard only when it changed and sync is on (Settings › General). It skips `org.nspasteboard.ConcealedType` (password managers), and a picture when a file URL is on the clipboard (Finder copies carry the file's icon). Text over 200,000 characters or a picture over 16 MiB stays on the Mac. Writing what the phone sent updates the saved `changeCount`, so it doesn't go back.
 - **Phone → Mac** needs window focus, because Android 10 and later only let the focused app read the clipboard. `SendToMacActivity` is a transparent activity that reads in `onWindowFocusChanged`; it opens from `PROCESS_TEXT`, `SEND` (text or `image/*` in `EXTRA_STREAM`), the Quick Settings tile (`startActivityAndCollapse(PendingIntent)`), and the connection notification's **Send clipboard**. Opening Myna sends the clip too, if it isn't the last one that crossed.
+- **Answer.** With `clips` in `caps`, the Mac answers each clip with `{"t":"clip.got","ok":true}`, or `false` if clipboard sync is off or it can't read the clip. The phone says a clip arrived only after that.
+- **Pictures over Wi-Fi.** While the main connection is Bluetooth, the phone first tries a second connection over Wi-Fi or its hotspot for a picture: the usual handshake, then the `clip` as the first message instead of `hello`. The Mac answers on it and keeps the main connection; the phone closes it. If the Mac isn't reachable that way, the picture goes over Bluetooth.
 
 ## Mac to Chrome
 

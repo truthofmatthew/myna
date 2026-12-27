@@ -34,7 +34,8 @@ class LinkTest {
             val plain = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, fromPhone, nonce(0)) }.doFinal(sealed)
             val reply = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, toPhone, nonce(0)) }
                 .doFinal(byteArrayOf(TYPE_MESSAGE.toByte()) + "pong".toByteArray())
-            DataOutputStream(macOut).apply { writeInt(reply.size); write(reply); flush() }
+            // In two pieces, as Bluetooth delivers it.
+            DataOutputStream(macOut).apply { writeInt(reply.size); write(reply, 0, 5); flush(); Thread.sleep(50); write(reply, 5, reply.size - 5); flush() }
             String(plain, 1, plain.size - 1)
         }
         val closed = java.util.concurrent.atomic.AtomicBoolean()

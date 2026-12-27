@@ -28,6 +28,7 @@ const val FLAG_KEY = 1
 const val FLAG_CONFIG = 2
 // Room for a clipboard image (Clip.MAX_IMAGE) as base64 in JSON.
 private const val MAX_FRAME = 24 shl 20
+private const val PONG_EVERY = 10_000_000_000L
 
 /** The Mac this phone is paired with, from the QR link (see docs/PROTOCOL.md). */
 data class Pairing(val id: String, val name: String, val host: String, val port: Int, val key: ByteArray) {
@@ -96,6 +97,8 @@ class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: C
 
     /** Set once the Mac says it reads deflated messages; Bluetooth is slow, and text history is mostly JSON. */
     @Volatile var deflate = false
+    /** Set once the Mac says it answers clips, and takes one as the first message of a connection of its own. */
+    @Volatile var clips = false
 
     fun sendMessage(message: JSONObject) {
         val json = message.toString().toByteArray()
@@ -105,11 +108,22 @@ class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: C
     fun sendMedia(type: Int, flags: Int, ptsMicros: Long, data: ByteArray, offset: Int = 0, length: Int = data.size) =
         send(type, ByteBuffer.allocate(9 + length).put(flags.toByte()).putLong(ptsMicros).put(data, offset, length).array())
 
-    /** Blocks for the next frame; returns its type and body. Throws on a bad or tampered frame. */
+    /**
+     * Blocks for the next frame; returns its type and body. Throws on a bad or tampered frame.
+     * A picture over Bluetooth outlasts the Mac's 30 seconds of patience, so a pong goes out while one is still arriving.
+     */
     fun receive(): Pair<Int, ByteArray> {
         val length = input.readInt()
         if (length !in 17..MAX_FRAME) throw IOException("bad frame length $length")
-        val sealed = ByteArray(length).also { input.readFully(it) }
+        val sealed = ByteArray(length)
+        var got = 0
+        var said = System.nanoTime()
+        while (got < length) {
+            val n = input.read(sealed, got, minOf(length - got, 65536))
+            if (n < 0) throw java.io.EOFException()
+            got += n
+            if (System.nanoTime() - said > PONG_EVERY) { sendMessage(JSONObject().put("t", "pong")); said = System.nanoTime() }
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, receiveKey, GCMParameterSpec(128, nonce(receiveCounter++)))
         val plain = cipher.doFinal(sealed)
