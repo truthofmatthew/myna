@@ -29,6 +29,9 @@ const val FLAG_CONFIG = 2
 // Room for a clipboard image (Clip.MAX_IMAGE) as base64 in JSON.
 private const val MAX_FRAME = 24 shl 20
 private const val PONG_EVERY = 10_000_000_000L
+private const val PIECE = 16384
+private const val BIG = 200_000
+private fun percent(part: Int, whole: Int) = (part * 100L / whole).toInt().coerceAtMost(100)
 
 /** The Mac this phone is paired with, from the QR link (see docs/PROTOCOL.md). */
 data class Pairing(val id: String, val name: String, val host: String, val port: Int, val key: ByteArray) {
@@ -86,12 +89,16 @@ class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: C
         receiveKey = SecretKeySpec(hkdf(pairingKey, salt, "myna1 mac to phone"), "AES")
     }
 
-    fun send(type: Int, body: ByteArray) = synchronized(this) {
+    /** progress gets the percent handed to the connection so far. */
+    fun send(type: Int, body: ByteArray, progress: ((Int) -> Unit)? = null) = synchronized(this) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, sendKey, GCMParameterSpec(128, nonce(sendCounter++)))
         val sealed = cipher.doFinal(byteArrayOf(type.toByte()) + body)
         output.writeInt(sealed.size)
-        output.write(sealed)
+        for (at in sealed.indices step PIECE) {
+            output.write(sealed, at, minOf(PIECE, sealed.size - at))
+            progress?.invoke(percent(at + PIECE, sealed.size))
+        }
         output.flush()
     }
 
@@ -99,10 +106,12 @@ class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: C
     @Volatile var deflate = false
     /** Set once the Mac says it answers clips, and takes one as the first message of a connection of its own. */
     @Volatile var clips = false
+    /** Percent of a big frame that has arrived. Only pictures are that big from the Mac. */
+    var onReceiving: ((Int) -> Unit)? = null
 
-    fun sendMessage(message: JSONObject) {
+    fun sendMessage(message: JSONObject, progress: ((Int) -> Unit)? = null) {
         val json = message.toString().toByteArray()
-        if (deflate && json.size > 1024) send(TYPE_DEFLATED, deflate(json)) else send(TYPE_MESSAGE, json)
+        if (deflate && json.size > 1024) send(TYPE_DEFLATED, deflate(json), progress) else send(TYPE_MESSAGE, json, progress)
     }
 
     fun sendMedia(type: Int, flags: Int, ptsMicros: Long, data: ByteArray, offset: Int = 0, length: Int = data.size) =
@@ -119,9 +128,10 @@ class Link(rawInput: InputStream, rawOutput: OutputStream, private val socket: C
         var got = 0
         var said = System.nanoTime()
         while (got < length) {
-            val n = input.read(sealed, got, minOf(length - got, 65536))
+            val n = input.read(sealed, got, minOf(length - got, PIECE))
             if (n < 0) throw java.io.EOFException()
             got += n
+            if (length > BIG) onReceiving?.invoke(percent(got, length))
             if (System.nanoTime() - said > PONG_EVERY) { sendMessage(JSONObject().put("t", "pong")); said = System.nanoTime() }
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

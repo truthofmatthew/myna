@@ -99,6 +99,7 @@ class LinkService : Service() {
                     link = l
                     active = l
                     failures = 0
+                    l.onReceiving = progress(RECEIVING)
                     l.sendMessage(JSONObject().put("t", "hello").put("name", deviceName()).put("app", 1))
                     texts = Texts(this) { runCatching { l.sendMessage(it) } }.also { it.start() }
                     // Port busy (another Myna process) only costs call audio, not the connection.
@@ -120,6 +121,7 @@ class LinkService : Service() {
             } finally {
                 link = null
                 active = null
+                getSystemService(NotificationManager::class.java).cancel(RECEIVING)
                 texts?.stop(); texts = null
                 calls?.stop(); calls = null
                 callAudio?.close(); callAudio = null
@@ -130,6 +132,30 @@ class LinkService : Service() {
                 synchronized(pause) { if (running) pause.wait(minOf(30_000L, 2_000L shl minOf(failures++, 4))) }
             }
         }
+    }
+
+    /** Shows how far a picture is, as a notification with a bar; it goes away at 100% when receiving, and on the Mac's answer when sending. */
+    private fun progress(id: Int): (Int) -> Unit {
+        var shown = 0L
+        return { percent ->
+            val now = System.nanoTime()
+            if (id == RECEIVING && percent == 100) getSystemService(NotificationManager::class.java).cancel(id)
+            // Android drops updates that come faster than a few a second.
+            else if (now - shown > 500_000_000L) { shown = now; showProgress(id, percent) }
+        }
+    }
+
+    private fun showProgress(id: Int, percent: Int?) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_PICTURE, "Pictures to and from your Mac", NotificationManager.IMPORTANCE_LOW))
+        manager.notify(id, Notification.Builder(this, CHANNEL_PICTURE)
+            .setSmallIcon(R.drawable.ic_clip)
+            .setContentTitle(if (id == SENDING) "Sending a picture to your Mac" else "Getting a picture from your Mac")
+            .setContentText(percent?.let { "$it%" })
+            .setProgress(100, percent ?: 0, percent == null)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build())
     }
 
     private fun wifiNetwork(): android.net.Network? {
@@ -153,7 +179,7 @@ class LinkService : Service() {
         if (wifi == null && hotspots().isEmpty()) return null
         return runCatching {
             connectWifi(pairing, wifi)?.use { l ->
-                l.sendMessage(message)
+                l.sendMessage(message, progress(SENDING))
                 var answer: JSONObject
                 do answer = JSONObject(String(l.receive().second)) while (answer.optString("t") != "clip.got")
                 got(answer)
@@ -310,6 +336,9 @@ class LinkService : Service() {
         private const val CHANNEL = "link"
         private const val CHANNEL_HIDDEN = "link_hidden"
         private const val CHANNEL_CLIP = "clip"
+        private const val CHANNEL_PICTURE = "picture"
+        private const val SENDING = 4
+        private const val RECEIVING = 5
         private const val ACTION_STOP = "stop"
         @Volatile var status = "Stopped"
         @Volatile private var instance: LinkService? = null
@@ -323,10 +352,18 @@ class LinkService : Service() {
 
         /** Sends a clip and waits for the Mac's answer; one at a time, so an answer belongs to the clip before it. */
         @Synchronized fun sendClip(message: JSONObject): Clip.Got {
+            val service = instance ?: return Clip.Got.NO
+            if (!message.has("image")) return service.sendClip(message, null)
+            service.showProgress(SENDING, null)
+            try { return service.sendClip(message, service.progress(SENDING)) }
+            finally { service.getSystemService(NotificationManager::class.java).cancel(SENDING) }
+        }
+
+        private fun LinkService.sendClip(message: JSONObject, progress: ((Int) -> Unit)?): Clip.Got {
             val link = active ?: return Clip.Got.NO
-            if (link.bluetooth && link.clips && message.has("image")) instance?.clipOverWifi(message)?.let { return it }
+            if (link.bluetooth && link.clips && message.has("image")) clipOverWifi(message)?.let { return it }
             answers.clear()
-            if (runCatching { link.sendMessage(message) }.isFailure) return Clip.Got.NO
+            if (runCatching { link.sendMessage(message, progress) }.isFailure) return Clip.Got.NO
             if (!link.clips) return Clip.Got.YES  // a Mac before 0.3.10 doesn't answer
             // Bluetooth still holds the end of a big picture when the send returns.
             return answers.poll(60, TimeUnit.SECONDS) ?: Clip.Got.NO

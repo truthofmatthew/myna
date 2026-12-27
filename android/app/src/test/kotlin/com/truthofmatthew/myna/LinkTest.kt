@@ -40,7 +40,9 @@ class LinkTest {
         }
         val closed = java.util.concurrent.atomic.AtomicBoolean()
         val link = Link(phoneIn, phoneOut, { closed.set(true) }, key, bluetooth = true)
-        link.send(TYPE_MESSAGE, "ping".toByteArray())
+        val percents = mutableListOf<Int>()
+        link.send(TYPE_MESSAGE, "ping".toByteArray()) { percents += it }
+        assertEquals(listOf(100), percents)
         assertEquals("ping", mac.get())
         val (type, body) = link.receive()
         assertEquals(TYPE_MESSAGE, type)
