@@ -193,7 +193,7 @@ class Calls(private val context: Context, private val audio: CallAudio?, private
 
     private companion object {
         const val ONGOING_CALLS = "Myna can't reach the call. On a computer with adb, run once: " +
-            "adb shell appops set truth.made.myna MANAGE_ONGOING_CALLS allow"
+            "adb shell appops set agha.yehoei.myna MANAGE_ONGOING_CALLS allow"
         const val GONE = "The menu closed on the phone. Networks drop one after about a minute without an answer."
         const val NEEDS_SERVICE = "The network refused this code, or it opens a menu. To answer menus here, open Myna on the phone, " +
             "then Mac connection, and tap Answer code menus from the Mac."
