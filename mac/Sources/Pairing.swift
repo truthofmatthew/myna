@@ -56,9 +56,9 @@ enum Pairing {
         c.scheme = "myna"
         c.host = "pair"
         c.queryItems = [
-            URLQueryItem(name: "id", value: macID),
-            URLQueryItem(name: "n", value: macName),
-            URLQueryItem(name: "h", value: localIPv4() ?? "0.0.0.0"),
+            URLQueryItem(name: "id", value: Demo.on ? UUID().uuidString : macID),
+            URLQueryItem(name: "n", value: Demo.on ? "MacBook Air" : macName),
+            URLQueryItem(name: "h", value: Demo.on ? "192.0.2.1" : localIPv4() ?? "0.0.0.0"),
             URLQueryItem(name: "p", value: String(port)),
             URLQueryItem(name: "k", value: key.base64EncodedString()
                 .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")

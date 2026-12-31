@@ -1,5 +1,7 @@
 # Chrome Web Store listing
 
+Live at https://chromewebstore.google.com/detail/myna/bihmphnclododhgmmehjjnkihggnkmgm. The Mac app and the README link there.
+
 Everything to paste into the Chrome Web Store developer dashboard for the Myna extension. The images in this folder are rendered from `src/` by `make.sh`.
 
 ## Package
@@ -32,15 +34,15 @@ What you get
 What you need
 This extension works together with the free Myna apps:
 • Myna for macOS (macOS 14 or later), which receives the stream from your phone
-• Myna for Android (Android 12 or later), which sends the camera and mic over your Wi-Fi
-Download both, and follow the three-step setup, at https://truthofmatthew.com/projects/myna/
+• Myna for Android (Android 12 or later), which sends the camera and mic over your Wi-Fi or the phone's hotspot
+Get the Mac app at https://truthofmatthew.com/projects/myna/ and open it: it shows a code that installs Myna on your phone, then one that pairs the two.
 
 How it works
 The phone sends its camera and mic to the Myna app on your Mac over your Wi-Fi, encrypted. The Mac app serves them only to your own computer, at 127.0.0.1. This extension reads them from there and hands them to Meet. Nothing goes to any server, and there's no account.
 
 Free and open source (MIT). Read the code, report a problem or help out: https://github.com/truthofmatthew/myna
 
-The Myna apps also bring your phone's texts and calls to the Mac. This extension only handles the camera and mic.
+The Myna apps also bring your phone's texts, calls and clipboard to the Mac. This extension only handles the camera and mic.
 ```
 
 **Category:** Communication

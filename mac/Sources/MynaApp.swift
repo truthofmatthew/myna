@@ -13,7 +13,6 @@ struct MynaApp: App {
             return
         }
         _ = Pairing.isNew
-        MeetExtension.refresh()
         Texts.shared.setUp()
         Hub.shared.start()
         Clipboard.shared.start()

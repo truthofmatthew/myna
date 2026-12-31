@@ -89,9 +89,8 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 
 **3. For Google Meet** (Chrome or Edge)
 
-- The extension comes with the Mac app. Click the bird › **Google Meet Camera…** and follow the three steps: paste the address it copies into Chrome or Edge, turn on **Developer mode**, and drag the folder onto the page.
-- Myna updates that folder when you update the app; restart the browser to use the new version.
-- Added the extension from a zip before? Remove that one first. The zip is still in each [release](https://github.com/truthofmatthew/myna/releases/latest).
+- Add [Myna from the Chrome Web Store](https://chromewebstore.google.com/detail/myna/bihmphnclododhgmmehjjnkihggnkmgm), or click the bird › **Google Meet Camera…** on the Mac, which opens it. In Edge, allow extensions from other stores if it asks.
+- Added the extension from a zip or a folder before? Remove that one, so Meet doesn't list the phone twice.
 
 **Using it**
 
