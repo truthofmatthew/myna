@@ -85,6 +85,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 - **Coming from 0.3.10 or earlier?** The app's Android id changed, so 0.3.11 can't install over it. First, in the old Myna, open Settings and tap **Switch back**: that puts your blocked numbers on the phone's own list, where the new Myna finds them. Then delete the old Myna, install this one, pair it again and set it as default. Your texts stay on the phone. Pins, stars, categories, quick responses, scheduled messages, blocked phrases, the texts Myna caught and its Trash don't move, so write down what you need.
 - Phone and Mac need to be on the same Wi-Fi, or the Mac on the phone's hotspot.
 - On the Mac, click **Next: Pair** (or the bird › **Pair Phone…**). Point the phone's camera app at the code and tap the link it shows; Myna opens and pairs, and both say "Paired with…". Allow what Myna asks for. Texts and calls are optional; the camera works without them.
+- **"App was denied access to SMS"?** Newer Android blocks texts for apps installed from a browser. Tap **OK**, then open the phone's Settings › Apps › Myna › ⋮ › **Allow restricted settings**, and turn on SMS under Permissions.
 - To use Myna as your messaging app on the phone, open it, then Settings › **Set as default**. **Switch back** in the same place returns to Samsung Messages.
 
 **3. For Google Meet** (Chrome or Edge)
