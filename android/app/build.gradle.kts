@@ -10,7 +10,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "truth.made.myna"
+        applicationId = "agha.yehoei.myna"
         minSdk = 31
         targetSdk = 37
         versionCode = 16

@@ -104,7 +104,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 - **Verify the downloads:** `shasum -a 256 -c SHA256SUMS.txt` against the file in the release.
 - **Skip Gatekeeper's prompt:** `xattr -dr com.apple.quarantine /Applications/Myna.app`. The Mac builds are ad-hoc signed with the hardened runtime, not notarized.
 - **Sideload with adb:** `adb install --user 0 Myna-android.apk`. `--user 0` keeps a second copy out of Samsung's Dual Apps and Secure Folder.
-- **Calls on speaker** need one permission only `adb` can give: `adb shell appops set truth.made.myna MANAGE_ONGOING_CALLS allow`.
+- **Calls on speaker** need one permission only `adb` can give: `adb shell appops set agha.yehoei.myna MANAGE_ONGOING_CALLS allow`.
 - **Answering code menus** needs Android's Accessibility permission: in Myna on the phone, open **Mac connection** › **Answer code menus from the Mac**, then turn Myna on under Installed apps. If Android blocks it, open Settings › Apps › Myna › ⋮ › **Allow restricted settings** first. Myna reads only the phone app's pop-up, and only while a code dialed from the Mac runs. Without it, codes with a single reply still work.
 - **Build it yourself:** you need Xcode 16 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), Android Studio (for its JDK and SDK) and `adb`.
   - Mac: in `mac/project.yml`, set `DEVELOPMENT_TEAM` and `PRODUCT_BUNDLE_IDENTIFIER` to your own, then run `mac/install.sh`. It builds a Release copy, puts it in `/Applications` and opens it.
