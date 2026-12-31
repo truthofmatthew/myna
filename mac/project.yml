@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.11"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "0.3.12"
+    CURRENT_PROJECT_VERSION: "17"
     DEVELOPMENT_TEAM: 3GHX277DW6
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: Apple Development
@@ -16,7 +16,11 @@ targets:
   Myna:
     type: application
     platform: macOS
-    sources: [Sources]
+    sources:
+      - Sources
+      - path: ../chrome
+        type: folder
+        buildPhase: resources
     info:
       path: Sources/Info.plist
       properties:

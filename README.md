@@ -76,21 +76,22 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 - Download [`Myna-mac-AppleSilicon.zip`](https://github.com/truthofmatthew/myna/releases/latest/download/Myna-mac-AppleSilicon.zip) if your Mac has an M1 chip or newer, or [`Myna-mac-Intel.zip`](https://github.com/truthofmatthew/myna/releases/latest/download/Myna-mac-Intel.zip) if it's older. Not sure? Apple menu › About This Mac shows "Chip: Apple M…" or "Processor: Intel".
 - Double-click the zip and drag Myna into Applications.
 - Open Myna. macOS says it can't check it, because Myna isn't sold through Apple. Click **Done**, go to System Settings › Privacy & Security, scroll down and click **Open Anyway**. You only do this once.
-- A small bird appears in the menu bar at the top of the screen. That's Myna.
+- A small bird appears in the menu bar at the top of the screen. That's Myna. The first time, it also opens a window with a code for the phone.
 
 **2. On the phone** (Android 12 or later; tested on Android 17)
 
-- Open this page on the phone and download [`Myna-android.apk`](https://github.com/truthofmatthew/myna/releases/latest/download/Myna-android.apk).
+- Point the phone's camera at the code in Myna's window on the Mac and open the link to download the app. No code? Click the bird › **Pair Phone…** › **Phone Needs Myna First**, or download [`Myna-android.apk`](https://github.com/truthofmatthew/myna/releases/latest/download/Myna-android.apk) on the phone yourself.
 - Open the file. Android asks whether your browser may install apps; allow it, then tap **Install**.
 - **Coming from 0.3.10 or earlier?** The app's Android id changed, so 0.3.11 can't install over it. First, in the old Myna, open Settings and tap **Switch back**: that puts your blocked numbers on the phone's own list, where the new Myna finds them. Then delete the old Myna, install this one, pair it again and set it as default. Your texts stay on the phone. Pins, stars, categories, quick responses, scheduled messages, blocked phrases, the texts Myna caught and its Trash don't move, so write down what you need.
 - Phone and Mac need to be on the same Wi-Fi, or the Mac on the phone's hotspot.
-- On the Mac, click the bird › **Pair Phone…**. Point the phone's camera app at the code and tap the link it shows; Myna opens and pairs, and both say "Paired with…". Allow what Myna asks for. Texts and calls are optional; the camera works without them.
+- On the Mac, click **Next: Pair** (or the bird › **Pair Phone…**). Point the phone's camera app at the code and tap the link it shows; Myna opens and pairs, and both say "Paired with…". Allow what Myna asks for. Texts and calls are optional; the camera works without them.
 - To use Myna as your messaging app on the phone, open it, then Settings › **Set as default**. **Switch back** in the same place returns to Samsung Messages.
 
 **3. For Google Meet** (Chrome or Edge)
 
-- Download [`Myna-chrome-extension.zip`](https://github.com/truthofmatthew/myna/releases/latest/download/Myna-chrome-extension.zip) and double-click it.
-- Type `chrome://extensions` in the address bar, turn on **Developer mode** (top right), click **Load unpacked** and pick the unzipped folder.
+- The extension comes with the Mac app. Click the bird › **Google Meet Camera…** and follow the three steps: paste the address it copies into Chrome or Edge, turn on **Developer mode**, and drag the folder onto the page.
+- Myna updates that folder when you update the app; restart the browser to use the new version.
+- Added the extension from a zip before? Remove that one first. The zip is still in each [release](https://github.com/truthofmatthew/myna/releases/latest).
 
 **Using it**
 

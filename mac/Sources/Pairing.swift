@@ -7,6 +7,12 @@ import Security
 enum Pairing {
     static let port: UInt16 = 47123
 
+    /// Always the newest release, for the phone's camera to open.
+    static let androidApp = URL(string: "https://github.com/truthofmatthew/myna/releases/latest/download/Myna-android.apk")!
+
+    /// No phone was ever paired when Myna started. MynaApp reads it first, before anything makes a key.
+    static let isNew = !Demo.on && key() == nil
+
     static var macID: String {
         if let id = UserDefaults.standard.string(forKey: "macID") { return id }
         let id = UUID().uuidString
