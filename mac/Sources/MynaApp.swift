@@ -12,6 +12,8 @@ struct MynaApp: App {
             if Demo.scene == "loading" { Texts.shared.demoLoading() }
             return
         }
+        _ = Pairing.isNew
+        MeetExtension.refresh()
         Texts.shared.setUp()
         Hub.shared.start()
         Clipboard.shared.start()
@@ -45,6 +47,10 @@ struct MynaApp: App {
             PairView()
         }
         .windowResizability(.contentSize)
+        Window("Google Meet Camera", id: "meet") {
+            MeetSetupView()
+        }
+        .windowResizability(.contentSize)
     }
 }
 
@@ -69,7 +75,10 @@ private struct MenuIcon: View {
                 DialPadWindow.open = { openWindow(id: "dialpad") }
                 if Demo.on {
                     Texts.shared.selection = [Demo.scene == "codes" ? 4 : 1]
-                    openWindow(id: ["about": "about", "pair": "pair", "settings": "settings"][Demo.scene] ?? "messages")
+                    openWindow(id: ["about": "about", "pair": "pair", "install": "pair", "meet": "meet", "settings": "settings"][Demo.scene] ?? "messages")
+                    NSApp.activate()
+                } else if Pairing.isNew {
+                    openWindow(id: "pair")
                     NSApp.activate()
                 }
             }
@@ -121,6 +130,10 @@ private struct MenuContent: View {
             openWindow(id: "pair")
             NSApp.activate()
         }
+        Button("Google Meet Camera…") {
+            openWindow(id: "meet")
+            NSApp.activate()
+        }
         Toggle("Open at Login", isOn: Binding(
             get: { SMAppService.mainApp.status == .enabled },
             set: { on in try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }))
@@ -157,6 +170,9 @@ private struct PairView: View {
     @ObservedObject private var hub = Hub.shared
     /// The phone that connected while this window showed the code: pairing worked.
     @State private var paired: String?
+    /// Showing the code that downloads the phone app, instead of the pairing code.
+    @State private var installing = Pairing.isNew || Demo.scene == "install"
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
@@ -173,26 +189,29 @@ private struct PairView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 300)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Done") { dismissWindow(id: "pair") }
+                HStack {
+                    Button("Set Up Meet Camera…") {
+                        dismissWindow(id: "pair")
+                        openWindow(id: "meet")
+                    }
+                    Button("Done") { dismissWindow(id: "pair") }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
+            } else if installing {
+                code(Pairing.androidApp, title: "Get Myna on your phone", label: "Code that downloads Myna for Android",
+                     text: "Point your Android phone's camera at the code and open the link. Open the download and tap Install. If Android asks, allow your browser to install apps.")
+                Button("Next: Pair") { installing = false }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             } else {
-                Text("Scan with your phone's camera")
-                    .font(.title2.weight(.semibold))
-                if let image = Pairing.qrImage(link) {
-                    Image(nsImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 240, height: 240)
-                        .accessibilityLabel("Pairing code")
+                code(link, title: "Scan with your phone's camera", label: "Pairing code",
+                     text: "The camera opens Myna, and the phone connects over your Wi-Fi.")
+                HStack {
+                    Button("Phone Needs Myna First") { installing = true }
+                    Button("Make a New Code") { if !Demo.on { link = Pairing.link(key: Pairing.newKey()) } }
+                        .help("The phone paired with the old code stops connecting.")
                 }
-                Text("Install Myna on your Android phone first. The camera opens Myna, and the phone connects over your Wi-Fi.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 300)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Make a new code") { if !Demo.on { link = Pairing.link(key: Pairing.newKey()) } }
-                    .help("The phone paired with the old code stops connecting.")
             }
         }
         .padding(28)
@@ -200,5 +219,22 @@ private struct PairView: View {
         // A phone connecting while the code is on screen is the one that just scanned it.
         .onChange(of: hub.phoneName) { old, new in if old == nil, let new { paired = new } }
         .onAppear { paired = nil }
+    }
+
+    @ViewBuilder private func code(_ url: URL, title: String, label: String, text: String) -> some View {
+        Text(title)
+            .font(.title2.weight(.semibold))
+        if let image = Pairing.qrImage(url) {
+            Image(nsImage: image)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 240, height: 240)
+                .accessibilityLabel(label)
+        }
+        Text(text)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.secondary)
+            .frame(width: 300)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
