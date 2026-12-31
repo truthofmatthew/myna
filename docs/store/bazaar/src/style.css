@@ -1,23 +1,26 @@
-@font-face { font-family: V; src: url(vazirmatn_soft_bold.ttf); font-weight: 700; }
-@font-face { font-family: V; src: url(vazirmatn_soft_medium.ttf); font-weight: 500; }
+/* Myna's brand: night, indigo, cream and one yellow thing per picture. The bird stands on the branch that joins the phone and the Mac. */
+@font-face { font-family: Bar; src: url(DastkhatBar-Black.ttf); font-weight: 900; }
+@font-face { font-family: V; src: url(Vazirmatn-Bold.ttf); font-weight: 700; }
+@font-face { font-family: V; src: url(Vazirmatn-Regular.ttf); font-weight: 400; }
+:root { --night: #120f20; --deep: #1b1542; --indigo: #413392; --cream: #f8ecd4; --beak: #f5bd1f; --violet: #6e5bc9; }
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 1080px; height: 1920px; overflow: hidden; }
-body { font-family: V, sans-serif; direction: rtl; color: #fff; background: #1b1440 center / cover no-repeat; position: relative; }
-.head { position: absolute; top: 150px; inset-inline: 90px; text-align: center; }
-h1 { text-wrap: balance; font-weight: 700; font-size: 88px; line-height: 1.25; letter-spacing: -1px; }
-p { text-wrap: balance; font-weight: 500; font-size: 44px; line-height: 1.6; margin-top: 28px; opacity: .88; }
-.light { color: #1d1d2b; }
-.light p { opacity: .75; }
-.phone { position: absolute; left: 50%; transform: translateX(-50%); width: 600px; border-radius: 64px; padding: 18px;
-  background: #0d0d12; box-shadow: 0 40px 120px rgba(0,0,0,.55), inset 0 0 0 3px #2c2c36; }
-.phone img { display: block; width: 100%; border-radius: 48px; }
-.mac { position: absolute; left: 50%; transform: translateX(-50%); width: 980px; border-radius: 26px; overflow: hidden;
-  box-shadow: 0 40px 120px rgba(0,0,0,.55); }
-.mac img { display: block; width: 100%; }
-.card { position: absolute; left: 50%; transform: translateX(-50%); width: 900px; border-radius: 48px; overflow: hidden; box-shadow: 0 40px 120px rgba(0,0,0,.5); }
-.card img { display: block; width: 100%; }
-.chips { position: absolute; bottom: 230px; inset-inline: 90px; display: flex; flex-direction: column; gap: 30px; }
-.chip { background: rgba(255,255,255,.14); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.25); border-radius: 36px;
-  padding: 34px 44px; font-weight: 500; font-size: 42px; line-height: 1.5; }
-.chip b { font-weight: 700; }
-.ltr { direction: ltr; unicode-bidi: isolate; }
+body { font-family: V, sans-serif; direction: rtl; color: var(--cream); background: linear-gradient(var(--indigo), var(--deep) 62%, var(--night)); position: relative; }
+.head { position: absolute; top: 130px; inset-inline: 80px; text-align: center; }
+h1 { font: 900 124px/1.3 Bar; text-wrap: balance; }
+.head p { font-weight: 700; font-size: 50px; line-height: 1.6; margin-top: 18px; text-wrap: balance; }
+.limit { position: absolute; bottom: 96px; inset-inline: 90px; text-align: center; font-size: 37px; line-height: 1.7; text-wrap: balance; }
+[dir="ltr"], .ltr { direction: ltr; unicode-bidi: isolate; }
+.branch { position: absolute; left: 50px; right: 50px; height: 34px; border-radius: 17px; background: linear-gradient(#bb8252, #a16a3d 45%, #704318); box-shadow: 0 18px 30px #0006; }
+.bird { position: absolute; }
+.bubble { position: absolute; unicode-bidi: plaintext; background: linear-gradient(#fffaf0, var(--cream) 60%, #efdcb8); color: var(--deep); border-radius: 44px; padding: 14px 40px 20px; font-weight: 700; font-size: 46px; line-height: 1.55; box-shadow: 0 14px 30px #0005; }
+.bubble::after { content: ""; position: absolute; bottom: -24px; left: 50%; border: 14px solid transparent; border-top-color: #efdcb8; border-left-color: #efdcb8; }
+.phone { position: absolute; background: #0a0812; border: 3px solid #6d6390; border-radius: 62px; padding: 16px; box-shadow: 0 30px 60px #0008; }
+.screen { position: relative; height: 100%; border-radius: 46px; overflow: hidden; background: linear-gradient(150deg, var(--violet), #2a2160); }
+.mac { position: absolute; background: #0a0812; border: 3px solid #6d6390; border-bottom: 0; border-radius: 26px 26px 0 0; padding: 16px 16px 14px; }
+.mac::after { content: ""; position: absolute; left: -5%; right: -5%; bottom: -30px; height: 30px; background: linear-gradient(#9a8fc4, #6a5f98); border-radius: 0 0 26px 26px; }
+.mac .screen { border-radius: 10px; }
+.mac .screen > img { position: absolute; }
+.card { position: absolute; background: #2d2a38f2; border-radius: 26px; color: #fff; box-shadow: 0 0 0 2px #ffffff22, 0 16px 40px #0008; font-weight: 400; }
+.btn { display: inline-block; border-radius: 40px; background: #ffffff26; font-weight: 700; text-align: center; }
+.yes { background: var(--beak); color: var(--night); }

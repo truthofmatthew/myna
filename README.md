@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/icon.png" width="160" alt="Myna app icon: a black myna with a yellow beak, perched on a branch and talking into a cream speech bubble, on an indigo background"></p>
+<p align="center"><img src="docs/banner.png" alt="Myna: one language for your phone and Mac. A black myna with a yellow beak says Hi! on a branch between an Android phone and a Mac"></p>
 
 # Myna
 
-Your Android phone's texts, calls, clipboard, camera and mic, on your Mac. Read and answer texts, take and place calls (or let an AI voice take them for you), copy on one device and paste on the other, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
+**One language for your phone and Mac.** Myna for Android and Mac brings your phone's texts, calls, clipboard, camera and mic to the Mac, and takes your replies back. Read and answer texts, take and place calls (or let an AI voice take them for you), copy on one device and paste on the other, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
 
 It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth, your Wi-Fi or the phone's hotspot with an encrypted connection. No account, no server, no telemetry: nothing goes anywhere but between your two devices. It's like iPhone Mirroring's texts and calls for Android, minus the mirroring.
 
