@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -291,18 +292,23 @@ private fun restoreAll(context: android.content.Context, list: List<Trash.Item>)
 /** A blocked number with its newest message, for the Blocked list. */
 data class BlockedRow(val number: String, val name: String, val date: Long?, val snippet: String?, val focus: String? = null)
 
+/** The last blocked numbers and search results loaded: a list that starts empty loses its scroll position on the way back from a chat. */
+private var lastBlocked = emptyList<BlockedRow>()
+private var lastFound = emptyMap<String, Message>()
+
 @Composable
 fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     // Names and each number's newest message are looked up here, off the main thread. Newest first, like the
     // conversation list, so the latest senders are on top; numbers that never texted go last.
-    val numbers = live(emptyList<BlockedRow>()) {
+    val numbers = live(lastBlocked) {
         val newest = HashMap<String, Pair<Long, String>>()
         fun seen(address: String, date: Long, text: String) { newest.merge(Block.key(address), date to text) { a, b -> if (b.first > a.first) b else a } }
         Phone.conversations(this).filter { it.addresses.size == 1 }.forEach { seen(it.addresses[0], it.date, it.snippet) }
         Phone.blockedTexts(this).forEach { seen(it.address, it.date, it.body) }
         Block.numbers(this).map { n -> val c = newest[Block.key(n)]; BlockedRow(n, Phone.name(this, n), c?.first, c?.second) }
             .sortedWith(compareByDescending<BlockedRow> { it.date ?: 0L }.thenBy { it.number })
+            .also { lastBlocked = it }
     }
     val phrases = live(emptyList<String>()) { Local.phrases(this) }
     val texts = live(emptyList<com.truthofmatthew.myna.sms.BlockedText>()) { Local.blockedTexts(this) }
@@ -311,13 +317,13 @@ fun BlockedScreen(go: (Route) -> Unit, back: () -> Unit) {
     val flag = flags()
     var addNumber by remember { mutableStateOf(false) }
     var addPhrase by remember { mutableStateOf(false) }
-    var find by remember { mutableStateOf("") }
+    var find by rememberSaveable { mutableStateOf("") }
     // Words are looked for in every text from a blocked number, not just its newest, once typing pauses.
-    var settled by remember { mutableStateOf("") }
+    var settled by rememberSaveable { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(find) { kotlinx.coroutines.delay(300); settled = find.trim() }
-    val found = live(emptyMap<String, Message>(), settled) {
+    val found = live(lastFound, settled) {
         if (settled.length < 2) emptyMap() else (Phone.search(this, settled, limit = 0) + Phone.blockedTexts(this, settled))
-            .sortedByDescending { it.date }.groupBy { Block.key(it.address) }.mapValues { it.value.first() }
+            .sortedByDescending { it.date }.groupBy { Block.key(it.address) }.mapValues { it.value.first() }.also { lastFound = it }
     }
     val shownNumbers = remember(numbers, find, found) {
         if (find.isBlank()) numbers else numbers.mapNotNull { r ->
