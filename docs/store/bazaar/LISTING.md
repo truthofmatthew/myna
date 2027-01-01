@@ -6,7 +6,9 @@ Images are in this folder; `./make.sh` rebuilds them from `src/` (needs Microsof
 - `screenshot-1` … `screenshot-6`: 1080×1920 store shots.
 - `cover-1024x500.png`: cover image.
 
-The art behind them (`art/`, `../../icon-art.png`) was made with Higgsfield. Two other icon designs are in `/Volumes/Datas/Developments/_design/myna-icons/`.
+The same script makes the README banner, the site's link preview and its branch pictures. They follow Myna's brand book: cream text on indigo and night, one yellow thing per picture, the limit beside the claim. The phone chat and the call card are redrawn with made-up texts; the Mac windows are the app's `-demo` screens.
+
+The icon art (`../../icon-art.png`) was made with Higgsfield. Two other icon designs are in `/Volumes/Datas/Developments/_design/myna-icons/`.
 
 ## نام
 

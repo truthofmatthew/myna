@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/icon.png" width="160" alt="Myna app icon: a black myna with a yellow beak, perched on a branch and talking into a cream speech bubble, on an indigo background"></p>
+<p align="center"><img src="docs/banner.png" alt="Myna: one language for your phone and Mac. A black myna with a yellow beak says Hi! on a branch between an Android phone and a Mac"></p>
 
 # Myna
 
-Your Android phone's texts, calls, clipboard, camera and mic, on your Mac. Read and answer texts, take and place calls (or let an AI voice take them for you), copy on one device and paste on the other, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
+**One language for your phone and Mac.** Myna for Android and Mac brings your phone's texts, calls, clipboard, camera and mic to the Mac, and takes your replies back. Read and answer texts, take and place calls (or let an AI voice take them for you), copy on one device and paste on the other, and use the phone as the webcam and mic in Google Meet, without picking the phone up. On the phone, Myna is also a full messaging app, laid out like Samsung Messages, that you can use next to Samsung's or instead of it.
 
 It's a menu-bar app for the Mac and an app for the phone, talking over Bluetooth, your Wi-Fi or the phone's hotspot with an encrypted connection. No account, no server, no telemetry: nothing goes anywhere but between your two devices. It's like iPhone Mirroring's texts and calls for Android, minus the mirroring.
 
@@ -85,6 +85,7 @@ Download everything from [Releases](https://github.com/truthofmatthew/myna/relea
 - **Coming from 0.3.10 or earlier?** The app's Android id changed, so 0.3.11 can't install over it. First, in the old Myna, open Settings and tap **Switch back**: that puts your blocked numbers on the phone's own list, where the new Myna finds them. Then delete the old Myna, install this one, pair it again and set it as default. Your texts stay on the phone. Pins, stars, categories, quick responses, scheduled messages, blocked phrases, the texts Myna caught and its Trash don't move, so write down what you need.
 - Phone and Mac need to be on the same Wi-Fi, or the Mac on the phone's hotspot.
 - On the Mac, click **Next: Pair** (or the bird › **Pair Phone…**). Point the phone's camera app at the code and tap the link it shows; Myna opens and pairs, and both say "Paired with…". Allow what Myna asks for. Texts and calls are optional; the camera works without them.
+- **"App was denied access to SMS"?** Newer Android blocks texts for apps installed from a browser. Tap **OK**, then open the phone's Settings › Apps › Myna › ⋮ › **Allow restricted settings**, and turn on SMS under Permissions.
 - To use Myna as your messaging app on the phone, open it, then Settings › **Set as default**. **Switch back** in the same place returns to Samsung Messages.
 
 **3. For Google Meet** (Chrome or Edge)
